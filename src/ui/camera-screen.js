@@ -1,11 +1,13 @@
 // Màn camera: preview + phân tích realtime + một gợi ý + tự chụp + quay video có hướng dẫn.
-import { $, $$, el, clamp, centerCrop, srcSize, makeCanvas, ctx2d, vibrate, speak, power, isIOS, FpsMeter, sleep } from '../util.js';
+import { $, $$, el, clamp, centerCrop, srcSize, makeCanvas, ctx2d, vibrate, speak, power, isIOS, FpsMeter, sleep, drawToCanvas, toBlob, freeCanvas, download, stamp } from '../util.js';
+import { addItem as dbAdd, isQuotaError } from '../store.js';
 import { t, tr, getLang } from '../i18n.js';
 import { settings } from '../store.js';
 import { Camera, cameraErrorKey } from '../camera/camera.js';
 import { sensors, needsPermission, requestPermission } from '../camera/sensors.js';
 import { captureNight, nightFrameCount } from '../camera/night.js';
 import { orientPhoto } from '../camera/orient.js';
+import { NativeCamera, nativeCameraAvailable } from '../camera/native-camera.js';
 import { VoiceCommands, voiceSupported } from '../camera/voice.js';
 import { grab, grabAsync, exposure, sharpness, globalShift, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
 import { mapFacesToFull } from '../analysis/vision.js';
@@ -14,6 +16,7 @@ import { features, evaluate, GuideKeeper } from '../analysis/composition.js';
 import { matchPose, templatePerson } from '../pose/match.js';
 import { liveSupported, liveSupportsLook, createLiveRenderer, PORTRAIT_PRESETS } from '../edit/index.js';
 import { posesFor } from '../data/poses.js';
+import { openPoseSheet } from './pickers.js';
 import { Overlay } from './overlay.js';
 import { openSheet, closeSheet, toast, go, screen } from './shell.js';
 import { newDeco, hasDeco, renderDecorated } from './decor.js';
@@ -33,7 +36,9 @@ export class CameraScreen {
     this.app = app;
     this.vision = app.vision;
     this.video = $('#video');
-    this.cam = new Camera(this.video);
+    // app Android: camera gốc của máy (CameraX) — khung ngắm mượt, nét như camera thường
+    this.cam = nativeCameraAvailable() ? new NativeCamera(this.video) : new Camera(this.video);
+    if (this.cam.native) document.documentElement.classList.add('native-cam');
     this.stage = $('#stage');
     this.fx = $('#fx');
     this.overlay = new Overlay($('#overlay'));
@@ -78,7 +83,7 @@ export class CameraScreen {
   async start() {
     if (this.cam.ready) return;
     $('#cam-error').hidden = true;
-    if (!Camera.supported()) return this._camError(new Error('no getUserMedia'));
+    if (!this.cam.native && !Camera.supported()) return this._camError(new Error('no getUserMedia'));
     try {
       await this.cam.start({ facing: settings.facing || 'environment', purpose: this.mode === 'video' ? 'video' : 'photo', audio: this.mode === 'video' });
     } catch (e) {
@@ -168,7 +173,7 @@ export class CameraScreen {
     const A = this.A, out = [];
     const faces = A.faces ? A.faces.length : 0;
     if (this.extra) out.push({ id: 'exit', label: t('m.' + this.extra), x: true, on: true });
-    if (this.pose) out.push({ id: 'pose', label: (this.poseRes ? this.poseRes.score : 0) + '% · ' + t('c.next'), on: true });
+    if (this.pose) out.push({ id: 'pose', label: (this.poseRes ? this.poseRes.score : 0) + '% · ' + t('ui.pose'), on: true });
     if (this.mode === 'portrait') out.push({ id: 'look', label: t('pp.' + this.portrait.preset), on: this.portrait.preset !== 'natural' });
     const dark = !!(A.exp && A.exp.low);
     if (this.mode !== 'video' && (this._nightOn() || (dark && this.night === 'off'))) out.push({ id: 'night', icon: 'i-moon', label: t('mode.night'), on: !!this._nightOn() });
@@ -200,7 +205,7 @@ export class CameraScreen {
 
   async _chipTap(id) {
     if (id === 'exit') await this.setExtra(null);
-    else if (id === 'pose') this._nextPose();
+    else if (id === 'pose') this._poseSheet();
     else if (id === 'look') { settings.portraitPreset = PORTRAIT_PRESETS[(PORTRAIT_PRESETS.indexOf(this.portrait.preset) + 1) % PORTRAIT_PRESETS.length]; this._applyLive(); }
     else if (id === 'night') { this.night = this._nightOn() ? 'off' : 'auto'; if (this.extra === 'night') this.extra = null; this._applyLive(); }
     else if (id === 'torch') { this.torch = !this.torch; await this.cam.setTorch(this.torch); }
@@ -321,13 +326,22 @@ export class CameraScreen {
     this.extra = x;
     if (x && x !== 'script' && this.mode !== 'photo') await this.setMode('photo');
     if (x === 'night') this.night = 'on';
-    else if (x === 'pose') { this.poseList = posesFor({ scene: this.scene, people: this.people || 1 }); this.poseIdx = 0; this.setPose(this.poseList[0] || null); }
+    else if (x === 'pose') { this.poseList = posesFor({ scene: this.scene, people: this.people || 1 }); this.poseIdx = 0; this._poseSheet(); }
     else if (x === 'script') { if (this.mode !== 'video') await this.setMode('video'); this._autoScript(); }
     else if (x === 'helper') this.helper.enter();
     else if (x === 'idphoto') { this.aspect = '3:4'; this._layout(); }
     else if (x === 'product') { this.aspect = '1:1'; this._layout(); }
     this._applyLive();
     this._syncButtons();
+  }
+
+  /** Bảng chọn dáng (đủ nhóm nữ/nam/cặp/nhóm/selfie); chọn xong hiện dáng mờ trên khung ngắm. */
+  _poseSheet() {
+    openPoseSheet({ scene: this.scene, people: this.people || 1, current: this.pose && this.pose.id }, (p) => {
+      if (!p) { if (this.extra === 'pose') this.setExtra(null); else this.setPose(null); return; }
+      this.poseList = posesFor({ group: p.group }); this.poseIdx = Math.max(0, this.poseList.indexOf(p));
+      this.setPose(p);
+    });
   }
 
   _nextPose() {
@@ -363,8 +377,12 @@ export class CameraScreen {
   }
 
   // ------------------------------------------------------------ bố cục khung
+  /** Camera gốc chụp ảnh: khổ "đầy" = đúng khổ cảm biến (3:4) như camera thường ⇒ ảnh lưu không bị cắt. */
+  _sensorFull() { return this.cam.native && this.mode !== 'video' && this.aspect === 'full' && this.cam.size.w > 0; }
+
   _aspectVal() {
     const { w, h } = this.cam.size;
+    if (this._sensorFull()) return w / h;
     if (this.aspect === 'full') {
       const r = $('#stage-wrap').getBoundingClientRect();
       return r.width / r.height;
@@ -376,8 +394,8 @@ export class CameraScreen {
     const wrap = $('#stage-wrap').getBoundingClientRect();
     if (!wrap.width) return;
     let W = wrap.width, H = wrap.height;
-    if (this.aspect !== 'full') {
-      const a = ASPECT_VAL[this.aspect] || 1;
+    if (this.aspect !== 'full' || this._sensorFull()) {
+      const a = this._sensorFull() ? this.cam.size.w / this.cam.size.h : ASPECT_VAL[this.aspect] || 1;
       if (W / H > a) W = H * a; else H = W / a;
     }
     this.stage.style.width = Math.round(W) + 'px';
@@ -386,7 +404,10 @@ export class CameraScreen {
     this.crop = w ? centerCrop(w, h, W / H) : { x: 0, y: 0, w: 1, h: 1 };
     this.overlay.resize();
     // canvas hiệu ứng: theo vùng cắt, cạnh dài ≤ 1280 (iOS 960) để vừa quay video
-    const cw = w * this.crop.w, ch = h * this.crop.h;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // camera gốc: #fx chỉ vẽ khung/sticker đè lên khung ngắm ⇒ theo cỡ màn hình
+    const cw = this.cam.native ? W * dpr : w * this.crop.w, ch = this.cam.native ? H * dpr : h * this.crop.h;
+    if (this.cam.native && this.cam.stream) this.cam.layout(this.stage.getBoundingClientRect());
     const screenSide = Math.max(W, H) * Math.min(window.devicePixelRatio || 1, 3);
     const maxSide = Math.min(isIOS ? 1280 : 1920, Math.max(960, Math.round(screenSide)));
     const s = Math.min(1, maxSide / Math.max(cw || 1, ch || 1));
@@ -400,13 +421,14 @@ export class CameraScreen {
     this._stopLoop();
     this.running = true;
     const v = this.video;
+    const rvfc = !this.cam.native && v.requestVideoFrameCallback;
     const tick = (now) => {
       if (!this.running) return;
       try { this._frame(now || performance.now()); } catch (e) { console.warn(e); }
-      if (v.requestVideoFrameCallback) this.rvfc = v.requestVideoFrameCallback((n) => tick(n));
+      if (rvfc) this.rvfc = v.requestVideoFrameCallback((n) => tick(n));
       else this.raf = requestAnimationFrame(tick);
     };
-    if (v.requestVideoFrameCallback) this.rvfc = v.requestVideoFrameCallback((n) => tick(n));
+    if (rvfc) this.rvfc = v.requestVideoFrameCallback((n) => tick(n));
     else this.raf = requestAnimationFrame(tick);
     // vẽ overlay mượt kể cả khi khung video chậm
     const ov = () => { if (!this.running) return; this._drawOverlay(); this.ovRaf = requestAnimationFrame(ov); };
@@ -419,6 +441,7 @@ export class CameraScreen {
   }
 
   _needFx() {
+    if (this.cam.native) return false; // khung ngắm do máy vẽ; làm đẹp/đêm áp lúc sửa ảnh
     if (this._fxSlow && !this.recording) return false;
     return settings.liveBeauty !== 'off' || (this.mode === 'portrait' && liveSupportsLook()) || settings.slim || this._nightOn();
   }
@@ -463,6 +486,17 @@ export class CameraScreen {
     if (fxOn && !this.recording) {
       if (this.fps.fps && this.fps.fps < 20) { this._slowSince = this._slowSince || now; if (now - this._slowSince > 2000) { this._fxSlow = true; this._slowSince = 0; } }
       else this._slowSince = 0;
+    }
+    if (this.cam.native) {
+      // khung ngắm gốc nằm dưới trang: chỉ vẽ khung/sticker, ô nội dung để trong suốt
+      this.video.style.visibility = 'hidden';
+      this.fx.hidden = !decoOn;
+      if (!decoOn) return;
+      const W = this.fx.width, H = this.fx.height;
+      const g = this._fxCtx || (this._fxCtx = this.fx.getContext('2d'));
+      g.clearRect(0, 0, W, H);
+      renderDecorated(g, W, H, (gg, r) => gg.clearRect(r.x, r.y, r.w, r.h), this.deco, { faces: this._facesForDeco(), t: now / 1000 });
+      return;
     }
     const useCanvas = fxOn || decoOn || (this.recording && this.recording.canvas);
     this.fx.hidden = !useCanvas;
@@ -520,7 +554,8 @@ export class CameraScreen {
   }
 
   async _analyzeInner(now) {
-    const v = this.video;
+    const v = this.cam.native ? this.cam.source : this.video;
+    if (!v) return;
     const fr = await grabAsync(v, this.crop, this.mode === 'portrait' ? 256 : 128);
     if (!fr || !this.running) return;
     this._lastFrame = fr;
@@ -716,10 +751,12 @@ export class CameraScreen {
     const sh = $('#btn-shutter');
     sh.classList.add('busy');
     const snapshot = { scene: this.scene, people: this.people, A: { ...this.A }, roll: sensors.available ? sensors.roll : null, pitch: sensors.pitch, crop: { ...this.crop }, aspect: this.aspect, aspectVal: this._aspectVal(), mirror: this.cam.mirror, pose: this.pose, deco: JSON.parse(JSON.stringify(this.deco)), bg: { mode: this.bg.mode, amount: this.bg.amount, backdrop: this.bg.backdrop }, liveTone: 'natural', liveBeauty: settings.liveBeauty };
+    if (this.cam.native) snapshot.mirror = false; // camera gốc đã lật ảnh selfie giống khung ngắm
     if (this.mode === 'portrait') snapshot.portrait = { shot: this.portrait.shot || 'half', preset: this.portrait.preset, light: this.portrait.res && this.portrait.res.light ? this.portrait.res.light.pattern : null };
+    this._lastBlob = null;
     try {
       let source = null, night = null;
-      if (this._nightOn()) {
+      if (this._nightOn() && !this.cam.native) { // camera gốc tự giảm nhiễu/phơi sáng dài khi chụp
         const n = nightFrameCount(sensors.shake, sensors.tripod);
         let light = null;
         if (this.cam.facing === 'user') { light = el('div', { class: 'screen-light' }); document.body.append(light); await sleep(250); }
@@ -733,7 +770,7 @@ export class CameraScreen {
         this.progress = null; this.progressText = null;
         if (r) { source = r.canvas; night = { frames: r.frames }; }
       }
-      if (!source && this.mode === 'portrait' && this.A.faces && this.A.faces.length >= 2 && this.vision.available) {
+      if (!source && this.mode === 'portrait' && this.A.faces && this.A.faces.length >= 2 && this.vision.available && !this.cam.native) {
         // nhóm: chùm khung, chọn khung mọi người mở mắt / ghép mặt
         this._flash();
         const g = await this.portrait.captureGroup(this.vision, this.crop);
@@ -745,10 +782,13 @@ export class CameraScreen {
         const { w: vw0, h: vh0 } = this.cam.size;
         const k0 = 192 / Math.max(vw0, vh0, 1);
         const ref = makeCanvas(Math.max(2, Math.round(vw0 * k0)), Math.max(2, Math.round(vh0 * k0)));
-        try { ctx2d(ref).drawImage(this.video, 0, 0, ref.width, ref.height); } catch (_) { /* */ }
+        try { ctx2d(ref).drawImage(this.cam.native ? this.cam.source : this.video, 0, 0, ref.width, ref.height); } catch (_) { /* */ }
+        const Tc = performance.now();
         const blob = await this.cam.takePhoto();
+        console.info('[cap] takePhoto', Math.round(performance.now() - Tc), blob && blob.size);
+        this._lastBlob = blob;
         if (blob) {
-          try { const o = await orientPhoto(blob, ref); source = o.source; if (o.turned) console.info('takePhoto xoay', o.turned, o.how, 'exif', o.exif); }
+          try { const o = await orientPhoto(blob, ref); source = o.source; if (o.turned) this._lastBlob = null; if (o.turned) console.info('takePhoto xoay', o.turned, o.how, 'exif', o.exif); }
           catch (_) { source = null; }
         }
       }
@@ -762,7 +802,9 @@ export class CameraScreen {
       }
       vibrate(20);
       const tool = this.extra === 'idphoto' || this.extra === 'product' ? this.extra : undefined;
-      this.app.openEditor({ source, from: 'camera', snapshot, night, auto, tool });
+      // bấm là chụp: lưu ngay vào Thư viện, ở lại màn chụp (sửa/làm đẹp khi mở ảnh từ ô ảnh góc dưới)
+      if (!tool && !night) await this._quickSave(source, snapshot, this._lastBlob);
+      else this.app.openEditor({ source, from: 'camera', snapshot, night, auto, tool });
     } catch (e) {
       console.warn(e);
       toast(String(e && e.message || e));
@@ -770,6 +812,32 @@ export class CameraScreen {
       this.busy = false;
       sh.classList.remove('busy');
     }
+  }
+
+  /** Lưu ảnh vừa chụp: khung đã chọn (cắt nếu khác khổ ảnh), lật selfie nếu cần; JPEG gốc giữ nguyên khi khỏi cắt. */
+  async _quickSave(source, snap, origBlob) {
+    const T = performance.now();
+    const { w: sw, h: sh } = srcSize(source);
+    const av = snap.aspectVal || 0;
+    const rect = av && Math.abs(av - sw / sh) > 0.01 ? centerCrop(sw, sh, av) : null;
+    let blob = origBlob && !rect && !snap.mirror ? origBlob : null, c = null;
+    if (!blob) {
+      c = drawToCanvas(source, rect);
+      if (snap.mirror) { const m = makeCanvas(c.width, c.height), g = ctx2d(m); g.translate(m.width, 0); g.scale(-1, 1); g.drawImage(c, 0, 0); freeCanvas(c); c = m; }
+      blob = await toBlob(c, 'image/jpeg', 0.93);
+    }
+    const tc = drawToCanvas(c || source, c ? null : rect, 360);
+    const thumb = await toBlob(tc, 'image/jpeg', 0.8);
+    const width = c ? c.width : sw, height = c ? c.height : sh;
+    freeCanvas(tc); if (c) freeCanvas(c);
+    if (source && source.close) { try { source.close(); } catch (_) { /* */ } }
+    try {
+      await dbAdd({ type: 'photo', blob, thumb, width, height, ext: 'jpg', orig: blob, recipe: null, taken: Date.now(),
+        meta: { scene: snap.scene, score: this.res ? this.res.score : null, comment: '', portrait: null, special: null, comps: null, guide: null } });
+    } catch (e) { if (isQuotaError(e)) toast(t('ui.storage_full')); else console.warn(e); }
+    this.app.refreshThumb(thumb);
+    download(blob, 'KhungVang_' + stamp() + '.jpg'); // vào Thư viện ảnh của máy
+    console.info('[cap] saved', Math.round(performance.now() - T), width + 'x' + height);
   }
 
   _flash() {
@@ -780,6 +848,14 @@ export class CameraScreen {
 
   // ------------------------------------------------------------ video
   async _startRecording() {
+    if (this.cam.native) {
+      // quay bằng camera gốc (Full HD, ổn định của máy); khung/sticker thêm ở màn sửa video
+      try { await this.cam.startRecording({ audio: true }); } catch (e) { toast(String(e && e.message || e)); return; }
+      const cam = this.cam;
+      const rec = { stop: () => cam.stopRecording(), get elapsed() { return cam.recElapsed; } };
+      this._recUi({ rec, canvas: false, native: true, mime: { mimeType: 'video/mp4', ext: 'mp4' }, t0: performance.now() });
+      return;
+    }
     const { pickMime, Recorder, canvasStreamWithAudio } = await import('../video/recorder.js');
     const mime = pickMime();
     if (!mime) { toast(t('v.unsupported')); return; }
@@ -788,8 +864,12 @@ export class CameraScreen {
     if (viaCanvas) { this.recordingCanvas = true; stream = canvasStreamWithAudio(this.fx, this.cam.audioTrack, 30); }
     else stream = this.cam.stream;
     const rec = new Recorder(stream, { mimeType: mime.mimeType, videoBitsPerSecond: viaCanvas ? 6e6 : 8e6 });
-    this.recording = { rec, canvas: viaCanvas, mime, t0: performance.now() };
     rec.start();
+    this._recUi({ rec, canvas: viaCanvas, mime, t0: performance.now() });
+  }
+
+  _recUi(r) {
+    this.recording = r;
     $('#btn-shutter').classList.add('recording');
     $('#rec-pill').hidden = false;
     this._recTimer = setInterval(() => {
@@ -810,6 +890,7 @@ export class CameraScreen {
     this._syncButtons();
     const blob = await r.rec.stop();
     if (discard) return null;
+    if (!blob) { toast(t('v.unsupported')); return null; }
     if (this.script) return blob; // kịch bản tự xử lý
     this.app.openVideo({ blob, mime: r.mime, from: 'camera', deco: newDeco() });
     return blob;

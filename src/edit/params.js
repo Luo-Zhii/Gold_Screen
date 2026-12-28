@@ -158,9 +158,9 @@ export function beautyParams(lv, sk, opts = {}) {
   const chromaOK = opts.chromaOK !== false;
   return {
     bOn: lv > 0 ? 1 : 0,
-    bSmooth: Math.min(0.8, 0.6 * lv),
+    bSmooth: Math.min(0.95, 0.8 * lv), // mịn da là việc chính của làm đẹp (trước 0.6·lv: nhìn như chỉ sáng mặt)
     bRed: chromaOK ? c1((sk.red * 0.6 + 0.15) * lv) : 0,
-    bBright: c1((0.3 + 0.7 * sk.brightenNeed) * lv),
+    bBright: c1((0.12 + 0.4 * sk.brightenNeed) * lv),
     bTone: chromaOK ? c1((sk.toneOff ? 0.4 : 0.15) * lv) : 0,
     bUnder: opts.noFeatures ? 0 : c1(0.5 * lv),
     bShine: c1(0.7 * lv),

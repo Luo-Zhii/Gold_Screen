@@ -311,7 +311,7 @@ void main() {
     vec4 sm = texture(uSM, vG);
     float smL = dot(sm.rgb, LW);
     float mid = sm.a - smL;
-    float att = 1.0 - smoothstep(0.05, 0.14, abs(mid));
+    float att = 1.0 - smoothstep(0.08, 0.22, abs(mid)); // giữ mép mắt/mày/môi, làm mịn cả vết thâm rõ
     q.x -= m * uSmooth * mid * att;
     vec3 qs = toYCC(sm.rgb);
     q.yz = mix(q.yz, qs.yz, m * uSmooth * 0.5);
@@ -637,15 +637,15 @@ export class GLRenderer {
     }
     if (needBeauty && !c.SM) {
       const facePx = Math.max(8, U.faceRef * hw);
-      const f = Math.max(1, facePx / 180);
+      const f = Math.max(1, facePx / 120); // mặt ~120 px ở lớp làm mịn ⇒ bán kính mịn lớn hơn (lỗ chân lông, mụn nhỏ)
       const sw = Math.max(8, Math.round(hw / f)), sh = Math.max(8, Math.round(hh / f));
       const s0 = this.downTo(c.TH, sw, sh, F);
-      const faceS = facePx / f; // face width at smooth res (≤180 px)
-      const stride = Math.max(0.5, Math.min(1.6, (faceS / 180) * 1.6));
+      const faceS = facePx / f; // face width at smooth res (≤120 px)
+      const stride = Math.max(0.6, Math.min(2.2, (faceS / 120) * 2.2));
       const t1 = this.target(sw, sh, F);
-      this.draw('bilat', t1, [0, 0, sw, sh], { uDir: [stride / sw, 0], uSigR: 0.06, uSetA: 1 }, { uTex: s0.tex });
+      this.draw('bilat', t1, [0, 0, sw, sh], { uDir: [stride / sw, 0], uSigR: 0.08, uSetA: 1 }, { uTex: s0.tex });
       c.SM = this.target(sw, sh, F);
-      this.draw('bilat', c.SM, [0, 0, sw, sh], { uDir: [0, stride / sh], uSigR: 0.06, uSetA: 0 }, { uTex: t1.tex });
+      this.draw('bilat', c.SM, [0, 0, sw, sh], { uDir: [0, stride / sh], uSigR: 0.08, uSetA: 0 }, { uTex: t1.tex });
       this.freeTarget(t1);
       // blemish heal source: plain gaussian a few × spot radius
       const gw = Math.max(8, Math.round(sw / 2)), gh = Math.max(8, Math.round(sh / 2));

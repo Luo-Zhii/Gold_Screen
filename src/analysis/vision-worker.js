@@ -42,6 +42,8 @@ async function create(name, mode) {
     return o;
   };
   const Cls = { face: MP.FaceLandmarker, pose: MP.PoseLandmarker, object: MP.ObjectDetector, seg: MP.ImageSegmenter }[name];
+  // tách nền: hậu xử lý GPU cần texture float, máy Android tầm trung (Mali) không có ⇒ wasm abort cả worker. Model nhỏ, CPU đủ nhanh.
+  if (name === 'seg') return Cls.createFromOptions(FILESET, opts('CPU'));
   try {
     return await Cls.createFromOptions(FILESET, opts(delegate));
   } catch (e) {
@@ -55,18 +57,16 @@ async function create(name, mode) {
 
 async function get(name, mode) {
   if (failed[name]) return null;
-  let t = tasks[name];
+  // mỗi chế độ (VIDEO cho khung ngắm, IMAGE cho ảnh chụp) một bản riêng: đổi runningMode bằng setOptions
+  // dựng lại cả graph (vài giây trên máy tầm trung) mỗi lần qua lại camera ↔ sửa ảnh
+  const key = name + ':' + mode;
+  let t = tasks[key];
   try {
-    if (!t) {
-      t = tasks[name] = { inst: await create(name, mode), mode };
-    } else if (t.mode !== mode) {
-      await t.inst.setOptions({ runningMode: mode });
-      t.mode = mode;
-    }
+    if (!t) t = tasks[key] = { inst: await create(name, mode), mode };
     return t.inst;
   } catch (e) {
     failed[name] = String(e && e.message || e);
-    delete tasks[name];
+    delete tasks[key];
     return null;
   }
 }
@@ -185,17 +185,20 @@ async function run(msg) {
   const t0 = performance.now();
   const w = bitmap.width, h = bitmap.height;
   const call = (inst, fnImg, fnVid) => (still ? inst[fnImg](bitmap) : inst[fnVid](bitmap, nextTs()));
+  let stage = '';
   try {
-    if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo'), w / h); }
-    if (want.pose) { const p = await get('pose', mode); if (p) res.poses = poseOut(call(p, 'detect', 'detectForVideo')); }
-    if (want.object) { const o = await get('object', mode); if (o) res.objects = objOut(call(o, 'detect', 'detectForVideo'), w, h); }
-    if (want.seg) { const s = await get('seg', mode); if (s) res.seg = segOut(call(s, 'segment', 'segmentForVideo')); }
+    stage = 'face'; if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo'), w / h); }
+    stage = 'pose'; if (want.pose) { const p = await get('pose', mode); if (p) res.poses = poseOut(call(p, 'detect', 'detectForVideo')); }
+    stage = 'object'; if (want.object) { const o = await get('object', mode); if (o) res.objects = objOut(call(o, 'detect', 'detectForVideo'), w, h); }
+    stage = 'seg'; if (want.seg) { const s = await get('seg', mode); if (s) res.seg = segOut(call(s, 'segment', 'segmentForVideo')); }
   } catch (e) {
     res.error = String(e && e.message || e);
+    res.errorIn = stage;
   }
   try { bitmap.close(); } catch (_) { /* */ }
   res.ms = performance.now() - t0;
   res.failed = failed;
+  if (res.error && /Abort|RuntimeError|memory access/i.test(res.error)) { res.fatal = true; res.fatalIn = res.errorIn; } // wasm đã chết: client dựng lại worker
   const transfer = [];
   if (res.faces) for (const f of res.faces) transfer.push(f.lm.buffer);
   if (res.poses) for (const p of res.poses) transfer.push(p.buffer);
@@ -211,6 +214,7 @@ self.onmessage = (ev) => {
       const ok = {};
       for (const n of msg.preload || []) ok[n] = !!(await get(n, 'VIDEO'));
       self.postMessage({ type: 'ready', ok, delegate, loadErr, failed });
+      for (const n of msg.preload || []) await get(n, 'IMAGE'); // bản ảnh tĩnh nạp sẵn ⇒ mở màn sửa ảnh không phải chờ
     } else if (msg.type === 'frame') {
       await run(msg);
     } else if (msg.type === 'warm') {

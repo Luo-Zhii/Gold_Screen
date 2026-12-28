@@ -50,10 +50,14 @@ import java.util.Map;
  *   đọc to bằng TextToSpeech, rung.
  * - Nút âm lượng = nút chụp khi đang ở màn camera.
  */
-public class MainActivity extends Activity implements android.hardware.SensorEventListener {
+public class MainActivity extends androidx.activity.ComponentActivity implements android.hardware.SensorEventListener {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/index.html";
-    private static final int REQ_MEDIA = 11, REQ_GEO = 12, REQ_FILE = 13;
+    private static final int REQ_MEDIA = 11, REQ_GEO = 12, REQ_FILE = 13, REQ_CAM = 14;
+    private NativeCam ncam;
+    private Updater upd;
+    private File webRootDir; // gói giao diện đã cập nhật (null = bản trong APK), cố định cho cả phiên
+    private Runnable camOk, camFail;
 
     private WebView web;
     private PermissionRequest pendingMedia;
@@ -120,15 +124,25 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        upd = new Updater(this);
+        webRootDir = upd.webRoot();
+        upd.cleanup(webRootDir);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Vẽ tràn viền: app web tự chừa safe-area bằng env(safe-area-inset-*)
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        androidx.camera.view.PreviewView pv = new androidx.camera.view.PreviewView(this);
+        pv.setVisibility(View.GONE);
+        root.addView(pv, new android.widget.FrameLayout.LayoutParams(1, 1));
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
-        setContentView(web);
+        web.setBackgroundColor(Color.TRANSPARENT); // khung ngắm gốc nằm dưới, trang vẽ lưới/nút đè lên
+        root.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        ncam = new NativeCam(this, web, pv);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -168,10 +182,12 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(START_URL);
+        web.postDelayed(() -> upd.checkSoon(false), 5000);
     }
 
     private WebResourceResponse serveAsset(String path) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+        if (path.startsWith("/__kv/")) return serveCam(path);
         String rel = "www" + path;
         String ext = rel.substring(rel.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
@@ -179,12 +195,46 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
         headers.put("Access-Control-Allow-Origin", "*");
         headers.put("Cache-Control", "no-cache");
         try {
-            InputStream in = getAssets().open(rel);
+            InputStream in = null;
+            if (webRootDir != null) { // gói giao diện mới; tệp nào không có (vendor/, icons/) lấy trong APK
+                File f = new File(webRootDir, path.substring(1));
+                if (f.isFile() && f.getCanonicalPath().startsWith(webRootDir.getCanonicalPath() + File.separator)) in = new java.io.FileInputStream(f);
+            }
+            if (in == null) in = getAssets().open(rel);
             String enc = mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("javascript") ? "utf-8" : null;
             return new WebResourceResponse(mime, enc, 200, "OK", headers, in);
         } catch (IOException e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null);
         }
+    }
+
+    /** Khung phân tích mới nhất / ảnh, video đã chụp của camera gốc. */
+    private WebResourceResponse serveCam(String path) {
+        Map<String, String> h = new HashMap<>();
+        h.put("Access-Control-Allow-Origin", "*");
+        h.put("Cache-Control", "no-store");
+        if (path.startsWith("/__kv/frame")) {
+            byte[] b = ncam.frame();
+            if (b == null) return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", h, new java.io.ByteArrayInputStream(new byte[0]));
+            h.put("X-Seq", String.valueOf(ncam.frameSeq()));
+            return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new java.io.ByteArrayInputStream(b));
+        }
+        if (path.startsWith("/__kv/file/")) {
+            String name = path.substring("/__kv/file/".length()).replaceAll("[^A-Za-z0-9_.-]", "");
+            File f = new File(ncam.dir(), name);
+            try {
+                String mime = name.endsWith(".mp4") ? "video/mp4" : "image/jpeg";
+                return new WebResourceResponse(mime, null, 200, "OK", h, new java.io.FileInputStream(f));
+            } catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", h, new java.io.ByteArrayInputStream(new byte[0]));
+            }
+        }
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", h, new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
+    void requestCameraThen(Runnable ok, Runnable fail) {
+        camOk = ok; camFail = fail;
+        requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_CAM);
     }
 
     // ---------------- quyền camera/mic/vị trí, chọn tệp ----------------
@@ -248,6 +298,12 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == REQ_CAM) {
+            Runnable r = has(Manifest.permission.CAMERA) ? camOk : camFail;
+            camOk = camFail = null;
+            if (r != null) r.run();
+        }
         if (code == REQ_MEDIA && pendingMedia != null) { grantMedia(pendingMedia); pendingMedia = null; }
         if (code == REQ_GEO && pendingGeoCb != null) {
             pendingGeoCb.invoke(pendingGeoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
@@ -301,12 +357,13 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
     }
 
     @Override protected void onPause() { super.onPause(); stopSensors(); if (web != null) web.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); startSensors(); }
+    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); startSensors(); if (upd != null) upd.onResume(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override
     protected void onDestroy() {
         if (tts != null) tts.shutdown();
+        if (ncam != null) { ncam.stop(); ncam.shutdown(); }
         for (Pending p : files.values()) { try { p.out.close(); } catch (IOException ignored) { } p.tmp.delete(); }
         if (web != null) web.destroy();
         super.onDestroy();
@@ -314,7 +371,25 @@ public class MainActivity extends Activity implements android.hardware.SensorEve
 
     // ---------------- cầu nối JS ----------------
     private class Bridge {
-        @JavascriptInterface public String version() { return "1"; }
+        @JavascriptInterface public String version() { return "2"; }
+
+        // ---- camera gốc (CameraX) ----
+        @JavascriptInterface public String appVersion() { return BuildConfig.VERSION_NAME + (webRootDir != null ? " · giao diện " + upd.webVersion() : ""); }
+        @JavascriptInterface public boolean canUpdate() { return Updater.enabled(); }
+        @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> upd.checkSoon(true)); }
+        @JavascriptInterface public String segment(String jpegB64) { return Seg.segment(jpegB64); }
+        @JavascriptInterface public boolean camAvailable() { return true; }
+        @JavascriptInterface public void camStart(String facing, String purpose) { ncam.start(facing, purpose); }
+        @JavascriptInterface public void camStop() { ncam.stop(); }
+        @JavascriptInterface public void camLayout(float x, float y, float w, float h, float dpr) { ncam.layout(x, y, w, h, dpr); }
+        @JavascriptInterface public void camCapture(String id) { ncam.capture(safeName(id)); }
+        @JavascriptInterface public void camRecStart(String id, boolean audio) { ncam.recordStart(safeName(id), audio); }
+        @JavascriptInterface public void camRecStop() { ncam.recordStop(); }
+        @JavascriptInterface public void camFocus(float x, float y) { ncam.focus(x, y); }
+        @JavascriptInterface public void camTorch(boolean on) { ncam.torch(on); }
+        @JavascriptInterface public void camZoom(float r) { ncam.zoom(r); }
+        @JavascriptInterface public void camExposure(int idx) { ncam.exposure(idx); }
+        @JavascriptInterface public void camRelease(String name) { new File(ncam.dir(), safeName(name)).delete(); }
 
         @JavascriptInterface
         public boolean speak(String text, String lang) {

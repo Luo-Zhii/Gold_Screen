@@ -127,7 +127,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
   let SM = null, SMa = null, GB = null, smW = 0, smH = 0, gbW = 0, gbH = 0;
   if (U.bOn) {
     const facePx = Math.max(8, U.faceRef * w);
-    const f = Math.max(1, facePx / 180);
+    const f = Math.max(1, facePx / 120);
     smW = Math.max(8, Math.round(w / f)); smH = Math.max(8, Math.round(h / f));
     const s0 = downscale3(dev, w, h, smW, smH);
     const sn = smW * smH;
@@ -213,7 +213,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
         const sm = [0, 1, 2].map((ch) => sampleBilinear(SM, smW, smH, 3, ch, u, v));
         const smA = sampleBilinear(SMa, smW, smH, 1, 0, u, v);
         const mid = smA - lumaOf(sm[0], sm[1], sm[2]);
-        q[0] -= m * U.bSmooth * mid * (1 - smoothstep(0.05, 0.14, Math.abs(mid)));
+        q[0] -= m * U.bSmooth * mid * (1 - smoothstep(0.08, 0.22, Math.abs(mid)));
         const qs = toYCC(sm[0], sm[1], sm[2]);
         const kc = m * U.bSmooth * 0.5;
         q[1] += (qs[1] - q[1]) * kc; q[2] += (qs[2] - q[2]) * kc;

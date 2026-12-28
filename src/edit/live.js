@@ -114,7 +114,7 @@ void main() {
       vec4 sm = texture(uSM, g);
       float smL = dot(sm.rgb, LW);
       float mid = sm.a - smL;
-      float att = 1.0 - smoothstep(0.05, 0.14, abs(mid));
+      float att = 1.0 - smoothstep(0.08, 0.22, abs(mid));
       q.x -= skin * (uSmooth * mid + uBlem * min(mid, 0.0)) * att;
       q.yz = mix(q.yz, toYCC(sm.rgb).yz, skin * uSmooth * 0.45);
       float mag = length(q.yz);

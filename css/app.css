@@ -400,3 +400,8 @@ input[type=range] { flex: 1; min-width: 0; height: var(--tap); accent-color: var
 @media (hover: hover) {
   .chip:hover, .btn:hover, .act:hover, .card:hover canvas, .tile:hover canvas { filter: brightness(1.12); }
 }
+
+/* app Android: khung ngắm là camera gốc của máy nằm dưới trang ⇒ để trong suốt ô khung ngắm */
+html.native-cam, html.native-cam body { background: transparent; }
+html.native-cam #scr-camera, html.native-cam #scr-camera .stage-wrap, html.native-cam #scr-camera .stage { background: transparent; }
+html.native-cam #video { visibility: hidden !important; }

@@ -92,9 +92,13 @@ export class Editor {
     this._hideMore();
     busy('#ed-busy', true);
     try {
+      const T0 = performance.now();
       await this._prepare(opts);
+      const T1 = performance.now();
       await this._buildSession();
+      const T2 = performance.now();
       await this._render();
+      console.info('[ed] prepare', Math.round(T1 - T0), 'session', Math.round(T2 - T1), 'render', Math.round(performance.now() - T2));
       this._tools();
       if (opts.from === 'camera') {
         this._savePromise = this.save(false); // ảnh vừa chụp: tự lưu bản đã chỉnh
