@@ -114,7 +114,7 @@ export function posePosture(pose) {
   const tags = pose.tags || [];
   if (tags.includes('sitting')) return 'sit';
   if (tags.includes('walking')) return 'walk';
-  if (pose.shot === 'closeup' || pose.shot === 'half' || tags.includes('closeup') || tags.includes('halfbody')) return 'close';
+  if (pose.shot === 'closeup' || pose.shot === 'half' || pose.shot === 'medium' || tags.includes('closeup') || tags.includes('halfbody')) return 'close';
   const m = pose.people[0] && templatePerson(pose.people[0]);
   if (m && m[23] && m[25] && m[24] && m[26]) {
     const th = (h, k) => Math.abs(k.y - h.y) / (Math.hypot(k.x - h.x, k.y - h.y) || 1);
