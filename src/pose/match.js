@@ -203,3 +203,86 @@ export function drawFigure(g, m, toPx, style = {}) {
   }
   g.restore();
 }
+
+/** Giới tính từng người trong mẫu: nhóm nữ/nam; cặp đôi: người thấp hơn là nữ; còn lại trung tính. */
+export function personSex(pose, i) {
+  const p = pose.people[i];
+  if (p && p.sex) return p.sex;
+  if (pose.group === 'female') return 'f';
+  if (pose.group === 'male') return 'm';
+  if (pose.group === 'couple' && pose.people.length === 2) {
+    const h = (q) => { const ys = q.kp.filter(Boolean).map((k) => k[1]); return Math.max(...ys) - Math.min(...ys); };
+    const other = pose.people[1 - i];
+    return h(p) <= h(other) ? 'f' : 'm';
+  }
+  return 'n';
+}
+
+let silTmp = null;
+/**
+ * Hình người đặc (không phải que): nữ tóc dài, eo thon, hông rộng; nam vai rộng, tóc ngắn, thân thẳng.
+ * Vẽ đặc vào lớp tạm rồi phủ một lần với alpha ⇒ chỗ chồng tay/thân không đậm lên.
+ */
+export function drawSilhouette(g, m, toPx, { color = '#fff', alpha = 1, sex = 'n', outline = null } = {}) {
+  const P = (j) => (m[j] ? toPx(m[j].x, m[j].y) : null);
+  const sL = P(11), sR = P(12), hL = P(23), hR = P(24), nose = P(0);
+  const W = g.canvas.width, H = g.canvas.height;
+  if (!silTmp) silTmp = document.createElement('canvas');
+  if (silTmp.width !== W || silTmp.height !== H) { silTmp.width = W; silTmp.height = H; }
+  const t = silTmp.getContext('2d');
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  t.clearRect(0, 0, W, H);
+  t.setTransform(g.getTransform()); // cùng phép co (dpr) với canvas đích
+  t.fillStyle = color; t.strokeStyle = color; t.lineCap = 'round'; t.lineJoin = 'round';
+  const midp = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let L = 0;
+  if (sL && sR && hL && hR) L = dist(midp(sL, sR), midp(hL, hR));
+  if (!L && nose && (sL || sR)) L = dist(nose, sL || sR) * 2.2;
+  if (!L) L = Math.min(W, H) * 0.15;
+  const fem = sex === 'f', mal = sex === 'm';
+  const limb = (a, b, w) => { const pa = P(a), pb = P(b); if (!pa || !pb) return; t.lineWidth = w; t.beginPath(); t.moveTo(pa[0], pa[1]); t.lineTo(pb[0], pb[1]); t.stroke(); };
+  // chân, tay
+  const thigh = L * (fem ? 0.3 : 0.28), shin = L * (fem ? 0.2 : 0.21);
+  limb(23, 25, thigh); limb(24, 26, thigh); limb(25, 27, shin); limb(26, 28, shin);
+  const ua = L * (mal ? 0.22 : 0.17), fa = L * (mal ? 0.17 : 0.13);
+  limb(11, 13, ua); limb(12, 14, ua); limb(13, 15, fa); limb(14, 16, fa);
+  // bàn tay / bàn chân tròn nhỏ
+  for (const [j, r] of [[15, fa * 0.62], [16, fa * 0.62], [27, shin * 0.55], [28, shin * 0.55]]) { const q = P(j); if (q) { t.beginPath(); t.arc(q[0], q[1], r, 0, 7); t.fill(); } }
+  // thân
+  if (sL && sR && hL && hR) {
+    const ext = (a, b, k) => [a[0] + (a[0] - b[0]) * k, a[1] + (a[1] - b[1]) * k];
+    const shK = mal ? 0.22 : fem ? 0.02 : 0.12, hipK = fem ? 0.28 : mal ? 0.02 : 0.12;
+    const a1 = ext(sL, sR, shK), a2 = ext(sR, sL, shK), b1 = ext(hL, hR, hipK), b2 = ext(hR, hL, hipK);
+    const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    // eo: 60% từ vai xuống, nữ thắt vào
+    const wk = fem ? 0.16 : mal ? 0.04 : 0.08;
+    const wl = lerp(a1, b1, 0.6), wr = lerp(a2, b2, 0.6), wm = midp(wl, wr);
+    const w1 = lerp(wl, wm, wk * 2), w2 = lerp(wr, wm, wk * 2);
+    t.beginPath();
+    t.moveTo(a1[0], a1[1]);
+    t.quadraticCurveTo(w1[0], w1[1], b1[0], b1[1]);
+    t.lineTo(b2[0], b2[1]);
+    t.quadraticCurveTo(w2[0], w2[1], a2[0], a2[1]);
+    t.closePath(); t.fill();
+    t.lineWidth = L * 0.12; t.stroke(); // bo tròn góc vai/hông
+  }
+  // cổ + đầu + tóc
+  if (nose) {
+    const r = L * (fem ? 0.27 : 0.29);
+    const sh = sL && sR ? midp(sL, sR) : null;
+    const hc = [nose[0], nose[1] - r * 0.15];
+    if (sh) { t.lineWidth = L * 0.15; t.beginPath(); t.moveTo(sh[0], sh[1]); t.lineTo(hc[0], hc[1]); t.stroke(); }
+    if (fem) { // tóc dài chấm vai
+      t.beginPath(); t.ellipse(hc[0], hc[1] + r * 0.9, r * 1.18, r * 1.75, 0, 0, 7); t.fill();
+    }
+    t.beginPath(); t.arc(hc[0], hc[1], r, 0, 7); t.fill();
+    if (mal) { t.beginPath(); t.ellipse(hc[0], hc[1] - r * 0.45, r * 1.02, r * 0.7, 0, Math.PI, 0); t.fill(); } // tóc ngắn
+  }
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (outline) { g.shadowColor = outline; g.shadowBlur = Math.max(2, L * 0.08); }
+  g.globalAlpha = alpha;
+  g.drawImage(silTmp, 0, 0);
+  g.restore();
+}

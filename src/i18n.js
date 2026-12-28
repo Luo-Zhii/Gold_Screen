@@ -90,7 +90,7 @@ const VI = {
   'ob.next': 'Tiếp', 'ob.start': 'Bắt đầu',
   'fg.minimal': 'Tối giản', 'fg.tet': 'Tết', 'fg.midautumn': 'Trung thu', 'fg.christmas': 'Giáng sinh', 'fg.birthday': 'Sinh nhật',
   'fg.love': 'Tình yêu', 'fg.travel': 'Du lịch', 'fg.vietnam': 'Việt Nam', 'fg.cute': 'Dễ thương',
-  'pg.female': 'Nữ', 'pg.male': 'Nam', 'pg.couple': 'Cặp đôi', 'pg.group': 'Nhóm', 'pg.selfie': 'Selfie', 'pg.suggest': 'Hợp cảnh',
+  'pg.female': 'Nữ', 'pg.male': 'Nam', 'pg.couple': 'Cặp đôi', 'pg.group': 'Nhóm', 'pg.selfie': 'Selfie', 'pg.suggest': 'Hợp cảnh', 'pp.all': 'Tất cả', 'pp.stand': 'Đứng', 'pp.sit': 'Ngồi', 'pp.walk': 'Đi', 'pp.close': 'Cận mặt',
   // video
   'v.recording': 'Đang quay', 'v.countdown': 'Bắt đầu sau {n}', 'v.stab': 'Ổn định', 'v.saved': 'Đã lưu video',
   'v.unsupported': 'Trình duyệt này không quay được video.', 'v.merging': 'Đang ghép cảnh…',
@@ -178,7 +178,7 @@ const EN = {
   'ob.next': 'Next', 'ob.start': 'Start',
   'fg.minimal': 'Minimal', 'fg.tet': 'Lunar New Year', 'fg.midautumn': 'Mid-Autumn', 'fg.christmas': 'Christmas', 'fg.birthday': 'Birthday',
   'fg.love': 'Love', 'fg.travel': 'Travel', 'fg.vietnam': 'Vietnam', 'fg.cute': 'Cute',
-  'pg.female': 'Women', 'pg.male': 'Men', 'pg.couple': 'Couples', 'pg.group': 'Groups', 'pg.selfie': 'Selfie', 'pg.suggest': 'For this scene',
+  'pg.female': 'Women', 'pg.male': 'Men', 'pg.couple': 'Couples', 'pg.group': 'Groups', 'pg.selfie': 'Selfie', 'pg.suggest': 'For this scene', 'pp.all': 'All', 'pp.stand': 'Standing', 'pp.sit': 'Sitting', 'pp.walk': 'Walking', 'pp.close': 'Close-up',
   'v.recording': 'Recording', 'v.countdown': 'Starting in {n}', 'v.stab': 'Stability', 'v.saved': 'Video saved',
   'v.unsupported': 'This browser cannot record video.', 'v.merging': 'Joining shots…',
   'ui.collage_need2': 'Pick at least 2 photos.', 'ui.collage_fail': 'Could not read enough photos to combine.',

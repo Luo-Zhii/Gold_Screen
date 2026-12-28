@@ -2,9 +2,10 @@
 import { el, ctx2d } from '../util.js';
 import { t, tr } from '../i18n.js';
 import { POSES, ASPECTS, posesFor } from '../data/poses.js';
-import { templatePerson, drawFigure } from '../pose/match.js';
+import { templatePerson, drawSilhouette, personSex } from '../pose/match.js';
 import { BACKDROPS, drawBackdrop } from '../deco/backgrounds.js';
 import { openSheet, closeSheet, tileGrid, section, chipRow } from './shell.js';
+import { settings } from '../store.js';
 import { PORTRAIT_PRESETS, portraitPresetSwatch } from '../edit/index.js';
 
 export const TONE_IDS = ['natural', 'clear', 'warm', 'film', 'bw'];
@@ -108,6 +109,21 @@ export function backdropItems() {
 }
 
 // ---------- dáng mẫu ----------
+/** Tư thế để lọc: sit | walk | close | stand (theo tag/khung, không có thì đo đùi gần nằm ngang ⇒ ngồi). */
+export function posePosture(pose) {
+  const tags = pose.tags || [];
+  if (tags.includes('sitting')) return 'sit';
+  if (tags.includes('walking')) return 'walk';
+  if (pose.shot === 'closeup' || pose.shot === 'half' || tags.includes('closeup') || tags.includes('halfbody')) return 'close';
+  const m = pose.people[0] && templatePerson(pose.people[0]);
+  if (m && m[23] && m[25] && m[24] && m[26]) {
+    const th = (h, k) => Math.abs(k.y - h.y) / (Math.hypot(k.x - h.x, k.y - h.y) || 1);
+    if ((th(m[23], m[25]) + th(m[24], m[26])) / 2 < 0.55) return 'sit';
+  }
+  return 'stand';
+}
+const POSTURES = ['all', 'stand', 'sit', 'walk', 'close'];
+
 export function drawPoseThumb(cv, pose, color = 'rgba(255,214,102,0.95)') {
   const g = ctx2d(cv), W = cv.width, H = cv.height;
   g.fillStyle = '#23232d'; g.fillRect(0, 0, W, H);
@@ -115,7 +131,8 @@ export function drawPoseThumb(cv, pose, color = 'rgba(255,214,102,0.95)') {
   const fw = a < 1 ? H * a : W, fh = a < 1 ? H : W / a;
   const ox = (W - fw) / 2, oy = (H - fh) / 2;
   g.fillStyle = '#2f2f3b'; g.fillRect(ox, oy, fw, fh);
-  for (const p of pose.people) drawFigure(g, templatePerson(p), (x, y) => [ox + x * fw, oy + y * fh], { color, width: Math.max(3, fw / 28) });
+  const SEXC = { f: 'rgb(255,158,196)', m: 'rgb(120,190,255)', n: color };
+  pose.people.forEach((p, i) => drawSilhouette(g, templatePerson(p), (x, y) => [ox + x * fw, oy + y * fh], { color: SEXC[personSex(pose, i)], sex: personSex(pose, i) }));
 }
 
 /**
@@ -123,17 +140,21 @@ export function drawPoseThumb(cv, pose, color = 'rgba(255,214,102,0.95)') {
  */
 export function openPoseSheet(ctx, onPick) {
   const sug = posesFor({ scene: ctx.place || undefined, people: ctx.people || 1 });
-  let filter = ctx.people >= 3 ? 'group' : ctx.people === 2 ? 'couple' : ctx.scene === 'selfie' ? 'selfie' : 'suggest';
+  // mở thẳng nhóm Nữ / Nam (nhớ lần chọn trước) — dáng nam và nữ khác hẳn nhau
+  let filter = ctx.people >= 3 ? 'group' : ctx.people === 2 ? 'couple' : ctx.scene === 'selfie' ? 'selfie' : (settings.poseSex || 'female');
+  let posture = 'all';
   const build = (body) => {
     body.innerHTML = '';
-    const groups = [{ id: 'suggest', label: t('pg.suggest') }, ...['female', 'male', 'couple', 'group', 'selfie'].map((g) => ({ id: g, label: t('pg.' + g) }))];
-    body.append(chipRow(groups, filter, (id) => { filter = id; build(body); }));
+    const groups = [...['female', 'male', 'couple', 'group', 'selfie'].map((g) => ({ id: g, label: t('pg.' + g) })), { id: 'suggest', label: t('pg.suggest') }];
+    body.append(chipRow(groups, filter, (id) => { filter = id; if (id === 'female' || id === 'male') settings.poseSex = id; build(body); }));
+    body.append(chipRow(POSTURES.map((x) => ({ id: x, label: t('pp.' + x) })), posture, (id) => { posture = id; build(body); }));
     let list;
     if (filter === 'suggest') {
       const want = ctx.scene === 'selfie' ? 'selfie' : ctx.people >= 3 ? 'group' : ctx.people === 2 ? 'couple' : null;
       list = want ? POSES.filter((p) => p.group === want) : sug.length ? sug : POSES;
       list = list.slice(0, 24);
     } else list = POSES.filter((p) => p.group === filter);
+    if (posture !== 'all') list = list.filter((p) => posePosture(p) === posture);
     const items = [{ id: '__none', label: t('ui.pose_off'), draw: (cv) => { const g = ctx2d(cv); g.fillStyle = '#23232d'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#777'; g.lineWidth = 6; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.width * 0.24, 0, 7); g.moveTo(cv.width * 0.33, cv.height * 0.67); g.lineTo(cv.width * 0.67, cv.height * 0.33); g.stroke(); } },
       ...list.map((p) => ({ id: p.id, label: tr(p.name), draw: (cv) => drawPoseThumb(cv, p) }))];
     body.append(section(null, tileGrid(items, ctx.current || '__none', (id) => {

@@ -1,5 +1,5 @@
 // Lớp vẽ hướng dẫn trên preview: đúng MỘT lưới phù hợp, điểm đích, mũi tên, thước thăng bằng, bóng dáng mẫu.
-import { drawFigure } from '../pose/match.js';
+import { drawSilhouette } from '../pose/match.js';
 
 const PHI_B = Math.log((1 + Math.sqrt(5)) / 2) / (Math.PI / 2);
 
@@ -32,8 +32,9 @@ export class Overlay {
     const lineCol = ready ? 'rgba(120,255,170,0.85)' : 'rgba(255,255,255,0.55)';
 
     if (s.ghost && s.ghost.people) {
-      const col = s.ghost.ok ? 'rgba(110,255,170,0.55)' : 'rgba(255,255,255,0.42)';
-      for (const m of s.ghost.people) drawFigure(g, m, (x, y) => [X(x), Y(y)], { color: col, width: Math.max(6, W / 45), glow: true });
+      // hình người mẫu mờ đè lên khung ngắm (đứng khớp vào là đúng dáng); khớp ⇒ chuyển xanh
+      const col = s.ghost.ok ? 'rgb(110,255,170)' : 'rgb(255,255,255)';
+      s.ghost.people.forEach((m, i) => drawSilhouette(g, m, (x, y) => [X(x), Y(y)], { color: col, alpha: s.ghost.ok ? 0.45 : 0.32, sex: (s.ghost.sex && s.ghost.sex[i]) || 'n', outline: 'rgba(0,0,0,0.5)' }));
     }
 
     if (s.showGuide && s.guide) {

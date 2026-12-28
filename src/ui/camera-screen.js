@@ -13,7 +13,7 @@ import { grab, grabAsync, exposure, sharpness, globalShift, saliency, lines, sky
 import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
 import { features, evaluate, GuideKeeper } from '../analysis/composition.js';
-import { matchPose, templatePerson } from '../pose/match.js';
+import { matchPose, templatePerson, personSex } from '../pose/match.js';
 import { liveSupported, liveSupportsLook, createLiveRenderer, PORTRAIT_PRESETS } from '../edit/index.js';
 import { posesFor } from '../data/poses.js';
 import { openPoseSheet } from './pickers.js';
@@ -711,6 +711,7 @@ export class CameraScreen {
       // mẫu vẽ trong hệ hiển thị (đã là hệ ảnh cuối); overlay sẽ lật gương lần nữa nếu mirror → bù trước
       s.ghost = {
         ok: this.poseRes && this.poseRes.score >= 78,
+        sex: this.pose.people.map((_, i) => personSex(this.pose, i)),
         people: this.pose.people.map((p) => {
           const m = templatePerson(p, flip);
           if (!this.cam.mirror) return m;
