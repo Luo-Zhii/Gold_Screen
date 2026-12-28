@@ -580,7 +580,8 @@ export class CameraScreen {
     const F = features(A);
     if (sensors.available === false && A.imgShake != null) F.imgShake = A.imgShake;
     const res = evaluate(F, this.scene, { live: true, night: this._nightOn() });
-    const shake = sensors.available ? sensors.shake : (A.imgShake || 0);
+    // ảnh quá tối thì hạt nhiễu làm đo rung từ ảnh sai ⇒ bỏ qua
+    const shake = sensors.available ? sensors.shake : (A.exp && A.exp.mean < 0.08 ? 0 : (A.imgShake || 0));
     if (shake > 0.45) res.tips.unshift({ key: 'g.shake', prio: 90 });
     if (this.mode === 'video' && this.recording) {
       if (sensors.panSpeed > 45) res.tips.unshift({ key: 'g.pan_slow', prio: 95 });

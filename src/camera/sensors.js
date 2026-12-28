@@ -108,5 +108,11 @@ export function start() {
   window.addEventListener('deviceorientation', onOrientation, { passive: true });
 }
 
+// Trong app Android: WebView không phát devicemotion ⇒ MainActivity đẩy số đo cảm biến vào đây (~20 Hz).
+// Trục giống W3C: gia tốc kế Android = accelerationIncludingGravity; rotationRate alpha=z, beta=x, gamma=y (độ/s).
+if (typeof window !== 'undefined' && window.KVNative) {
+  window.__kvMotion = (ax, ay, az, ra, rb, rg) => onMotion({ accelerationIncludingGravity: { x: ax, y: ay, z: az }, rotationRate: { alpha: ra, beta: rb, gamma: rg } });
+  started = true;
+}
 // Trình duyệt không cần xin quyền (Android) → bật luôn.
 if (!needsPermission()) start();

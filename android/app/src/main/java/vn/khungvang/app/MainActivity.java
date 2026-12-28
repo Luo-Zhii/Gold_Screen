@@ -50,7 +50,7 @@ import java.util.Map;
  *   đọc to bằng TextToSpeech, rung.
  * - Nút âm lượng = nút chụp khi đang ở màn camera.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements android.hardware.SensorEventListener {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/index.html";
     private static final int REQ_MEDIA = 11, REQ_GEO = 12, REQ_FILE = 13;
@@ -64,6 +64,44 @@ public class MainActivity extends Activity {
     private boolean ttsReady;
     private final Map<String, Pending> files = new HashMap<>();
     private int fileSeq = 0;
+
+    // Cảm biến: Android WebView không phát devicemotion cho trang (đo trên Galaxy A14: 0 sự kiện/2 s)
+    // ⇒ đọc gia tốc + con quay ở đây rồi đẩy vào JS ~20 lần/giây (window.__kvMotion).
+    private android.hardware.SensorManager sm;
+    private final float[] acc = new float[3], gyr = new float[3];
+    private boolean hasAcc;
+    private final android.os.Handler motionH = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable motionTick = new Runnable() {
+        @Override public void run() {
+            if (hasAcc && web != null) {
+                final double k = 180.0 / Math.PI; // rad/s → độ/s như rotationRate của W3C
+                web.evaluateJavascript(String.format(Locale.US, "window.__kvMotion&&window.__kvMotion(%.3f,%.3f,%.3f,%.2f,%.2f,%.2f)",
+                        acc[0], acc[1], acc[2], gyr[2] * k, gyr[0] * k, gyr[1] * k), null);
+            }
+            motionH.postDelayed(this, 50);
+        }
+    };
+
+    @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+        if (e.sensor.getType() == android.hardware.Sensor.TYPE_ACCELEROMETER) { System.arraycopy(e.values, 0, acc, 0, 3); hasAcc = true; }
+        else if (e.sensor.getType() == android.hardware.Sensor.TYPE_GYROSCOPE) System.arraycopy(e.values, 0, gyr, 0, 3);
+    }
+    @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
+
+    private void startSensors() {
+        if (sm == null) sm = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sm == null) return;
+        android.hardware.Sensor a = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+        android.hardware.Sensor g = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE);
+        if (a != null) sm.registerListener(this, a, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+        if (g != null) sm.registerListener(this, g, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+        motionH.removeCallbacks(motionTick);
+        motionH.postDelayed(motionTick, 50);
+    }
+    private void stopSensors() {
+        motionH.removeCallbacks(motionTick);
+        if (sm != null) sm.unregisterListener(this);
+    }
 
     private static class Pending {
         File tmp; OutputStream out; String name, mime;
@@ -262,8 +300,8 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
-    @Override protected void onPause() { super.onPause(); if (web != null) web.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
+    @Override protected void onPause() { super.onPause(); stopSensors(); if (web != null) web.onPause(); }
+    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); startSensors(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override
