@@ -45,13 +45,62 @@ function downscale3(src, w, h, dw, dh) {
 }
 
 function personAt(P, g, u, v) {
-  const A = sampleBilinear(P.coefB, P.pw, P.ph, 4, 0, u, v), B = sampleBilinear(P.coefB, P.pw, P.ph, 4, 1, u, v);
+  const A = sampleBilinear(P.coefB, P.mw, P.mh, 4, 0, u, v), B = sampleBilinear(P.coefB, P.mw, P.mh, 4, 1, u, v);
   const q = smoothstep(0.3, 0.7, clamp(A * g + B, 0, 1));
-  const raw = sampleBilinear(P.maskB, P.mw, P.mh, 4, 2, u, v) / 255;
+  const raw = sampleBilinear(P.coefB, P.mw, P.mh, 4, 2, u, v);
   return clamp(q, smoothstep(0.85, 1, raw), smoothstep(0, 0.3, raw));
 }
 
-export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e6) {
+// Mirror of BG_FN in gl.js. Returns alpha; writes col in place.
+function composeBg(U, col, u, v, p, bb, bbA, img) {
+  const m = U.bgMode;
+  if (!m) return 1;
+  const bgw = 1 - p;
+  if (m === 1 || m === 2) {
+    const k = bgw * smoothstep(0.02, 0.2, bbA);
+    for (let c = 0; c < 3; c++) col[c] += (bb[c] - col[c]) * k;
+    return 1;
+  }
+  if (m === 3) {
+    const y = lumaOf(col[0], col[1], col[2]);
+    for (let c = 0; c < 3; c++) col[c] += (y - col[c]) * bgw;
+    return 1;
+  }
+  let fg = col.slice();
+  if (bbA > 0.05 && p > 0.02 && p < 0.98) {
+    const k = 0.7 * (1 - smoothstep(0.6, 0.98, p));
+    for (let c = 0; c < 3; c++) fg[c] += (clamp((col[c] - (1 - p) * bb[c]) / Math.max(p, 0.35), 0, 1) - fg[c]) * k;
+  }
+  if (m === 7) { for (let c = 0; c < 3; c++) col[c] = fg[c]; return p; }
+  let nb;
+  if (m === 4) nb = U.bgCol.slice();
+  else if (m === 5) {
+    const dx = (u - U.subj[0]) * U.aspect * 0.8, dy = v - (U.subj[1] - 0.08);
+    const t = smoothstep(0.08, 0.95, Math.hypot(dx, dy));
+    const f = 1 + (0.82 - 1) * smoothstep(U.subj[3], 1, v);
+    nb = [0, 1, 2].map((c) => (U.bgCol[c] + (U.bgCol2[c] - U.bgCol[c]) * t) * f);
+  } else {
+    nb = img ? img : U.bgCol.slice();
+    const q = toYCC(fg[0], fg[1], fg[2]);
+    q[0] *= U.match[0]; q[1] += U.match[1]; q[2] += U.match[2];
+    fg = fromYCC(q).map((z) => clamp(z, 0, 1));
+  }
+  if (U.shadow > 0) {
+    const sx = (u - U.subj[0]) / Math.max(U.subj[2] * 1.1, 0.02), sy = (v - U.subj[3]) / 0.035;
+    const k = 1 - U.shadow * Math.exp(-(sx * sx + sy * sy)) * smoothstep(-0.06, 0, v - U.subj[3] + 0.02);
+    nb = nb.map((z) => z * k);
+  }
+  for (let c = 0; c < 3; c++) col[c] = nb[c] + (fg[c] - nb[c]) * p;
+  return 1;
+}
+
+// Replacement image cover-fitted to w×h.
+function readCover(img, xf, w, h) {
+  const iw = img.width, ih = img.height;
+  return readRGBA(img, xf[0] * iw, xf[1] * ih, xf[2] * iw, xf[3] * ih, w, h);
+}
+
+export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e6, bgImage = null) {
   const { w, h } = fitSize(outW, outH, 0, cap);
   const n = w * h;
   const src = readRGBA(source, 0, 0, P.W, P.H, w, h);
@@ -65,8 +114,8 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
       const c0 = sampleBilinear(P.coefA, P.pw, P.ph, 4, 0, u, v), c1 = sampleBilinear(P.coefA, P.pw, P.ph, 4, 1, u, v);
       const c2 = sampleBilinear(P.coefA, P.pw, P.ph, 4, 2, u, v), c3 = sampleBilinear(P.coefA, P.pw, P.ph, 4, 3, u, v);
       const fw = sampleBilinear(P.maskB, P.mw, P.mh, 4, 1, u, v) / 255;
-      const sw = sampleBilinear(P.maskA, P.mw, P.mh, 4, 0, u, v) / 255;
-      developPixel(U, src[i * 4] / 255, src[i * 4 + 1] / 255, src[i * 4 + 2] / 255, c0, c1, c2, c3, fw, sw, tmp);
+      const gw = sampleBilinear(P.maskB, P.mw, P.mh, 4, 3, u, v) / 255;
+      developPixel(U, src[i * 4] / 255, src[i * 4 + 1] / 255, src[i * 4 + 2] / 255, c0, c1, c2, c3, fw, gw, tmp);
       dev[i * 3] = tmp[0]; dev[i * 3 + 1] = tmp[1]; dev[i * 3 + 2] = tmp[2];
     }
     if (performance.now() - t0 > 40) { await yieldNow(); checkAbort(); t0 = performance.now(); }
@@ -104,7 +153,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
     await yieldNow(); checkAbort();
   }
   let BB = null, BA = null, bbW = 0, bbH = 0;
-  if (U.bgOn) {
+  if (U.bgNeedBlur) {
     ({ w: bbW, h: bbH } = fitSize(w, h, 480));
     const b0 = downscale3(dev, w, h, bbW, bbH);
     const sb = readRGBA(source, 0, 0, P.W, P.H, bbW, bbH);
@@ -131,6 +180,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
   // final pass
   const cv = makeCanvas(w, h);
   const g = ctx2d(cv, true);
+  const imgPx = U.hasImg && bgImage ? readCover(bgImage, U.imgXf, w, h) : null;
   const img = g.createImageData(w, h);
   const od = img.data;
   const sr = Math.max(1, Math.round(U.shR));
@@ -192,13 +242,16 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
       const det = lum - bl;
       const amt = U.shAmt * smoothstep(U.shThr, U.shThr * 4, Math.abs(det)) * (1 - 0.85 * skin) * p;
       q[0] += clamp(det * amt * 1.6, -0.06, 0.06);
-      let col = fromYCC(q);
-      if (U.bgOn && p < 1) {
-        const k = (1 - p) * smoothstep(0.02, 0.2, sampleBilinear(BA, bbW, bbH, 1, 0, u, v));
-        for (let ch = 0; ch < 3; ch++) col[ch] += (sampleBilinear(BB, bbW, bbH, 3, ch, u, v) - col[ch]) * k;
+      let col = fromYCC(q).map((z) => clamp(z, 0, 1));
+      let alpha = 1;
+      if (U.bgOn) {
+        const bb = BB ? [0, 1, 2].map((ch) => sampleBilinear(BB, bbW, bbH, 3, ch, u, v)) : col;
+        const bbA = BA ? sampleBilinear(BA, bbW, bbH, 1, 0, u, v) : 0;
+        const im = imgPx ? [imgPx[i * 4] / 255, imgPx[i * 4 + 1] / 255, imgPx[i * 4 + 2] / 255] : null;
+        alpha = composeBg(U, col, u, v, p, bb, bbA, im);
       }
       col = col.map((z) => clamp(z, 0, 1));
-      vibrance(col, U.vib, skin);
+      vibrance(col, U.vib, skin * p);
       const pre = col.slice();
       if (U.bw) {
         const yy = clamp(pre[0] * U.bwMix[0] + pre[1] * U.bwMix[1] + pre[2] * U.bwMix[2], 0, 1);
@@ -211,7 +264,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
         const dl = L - lumaOf(col[0], col[1], col[2]);
         col = col.map((z) => clamp(z + dl, 0, 1));
         satScale(col, 1 + U.sat);
-        const kp = skin * U.skinProt;
+        const kp = skin * p * U.skinProt;
         for (let ch = 0; ch < 3; ch++) col[ch] += ((pre[ch] + col[ch]) * 0.5 - col[ch]) * kp;
       }
       if (U.grain > 0) {
@@ -225,14 +278,14 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
       od[i * 4] = clamp(col[0] + dth, 0, 1) * 255;
       od[i * 4 + 1] = clamp(col[1] + dth, 0, 1) * 255;
       od[i * 4 + 2] = clamp(col[2] + dth, 0, 1) * 255;
-      od[i * 4 + 3] = 255;
+      od[i * 4 + 3] = alpha * 255;
     }
     if (performance.now() - t0 > 40) { await yieldNow(); checkAbort(); t0 = performance.now(); }
   }
   g.putImageData(img, 0, 0);
   if (w === outW && h === outH) return cv;
   const out = makeCanvas(outW, outH);
-  const og = ctx2d(out, false);
+  const og = U.bgMode === 7 ? out.getContext('2d') : ctx2d(out, false);
   og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
   og.drawImage(cv, 0, 0, outW, outH);
   freeCanvas(cv);

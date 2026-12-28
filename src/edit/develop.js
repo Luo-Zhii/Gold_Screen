@@ -50,15 +50,22 @@ export function satScale(c, f) {
 
 /**
  * r,g,b: source gamma 0..1. cA: [ltmA, ltmB, tA, tB] at this pixel.
- * faceW: relight mask, skinW: skin mask. Writes gamma RGB into out.
+ * faceW: relight mask, glow: light-halo map (night). Writes gamma RGB into out.
  * opt.noCurve: skip auto curve (analysis use), returns extended linear in out.
  */
-export function developPixel(U, r, g, b, cA0, cA1, cA2, cA3, faceW, skinW, out, opt) {
+export function developPixel(U, r, g, b, cA0, cA1, cA2, cA3, faceW, glow, out, opt) {
   const g0 = lumaOf(r, g, b);
   const maxSrc = r > g ? (r > b ? r : b) : (g > b ? g : b);
   let lr = s2l(r), lg = s2l(g), lb = s2l(b);
   const Y0 = lumaOf(lr, lg, lb);
   lr *= U.wb[0]; lg *= U.wb[1]; lb *= U.wb[2];
+  // halo around lamps (night)
+  if (U.glowK > 0 && glow > 0) {
+    const k = U.glowK * glow;
+    lr = Math.max(lr - k * U.glowCol[0], lr * 0.55);
+    lg = Math.max(lg - k * U.glowCol[1], lg * 0.55);
+    lb = Math.max(lb - k * U.glowCol[2], lb * 0.55);
+  }
   // dehaze / veiling glare
   let t = clamp(cA2 * g0 + cA3, 0, 1);
   t = 1 - (1 - t) * U.hazeK;

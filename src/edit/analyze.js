@@ -2,8 +2,9 @@
 // parameter set P used by every render so preview and export match.
 import {
   clamp, smoothstep, fitSize, readRGBA, S2L, l2s, lumaOf, boxBlur, minFilter, guidedCoefs,
-  percentiles, throwIfAborted, yieldNow,
+  percentiles, throwIfAborted, yieldNow, resizePlane,
 } from './util.js';
+import { objectMask, subjectCoefs, subjectBox } from './subject.js';
 import { segPlane, isPerson, isSkin, faceInfo, skinPlane, buildMaskTextures } from './masks.js';
 import { developPixel } from './develop.js';
 import { buildAutoCurve, LUT_N } from './tones.js';
@@ -55,7 +56,7 @@ function estimateWB(P, n, lin, gam, Y0, maxS, skinP, scene) {
   const conf = (1 - smoothstep(0.12, 0.4, spread)) * (0.55 + 0.45 * Math.min(1, neuFrac / 0.05));
   let cr = -le[0], cb = -le[1];
   let a = (cr + cb) / 2, d = (cr - cb) / 2;
-  const warmKeep = scene === 'landscape' || scene === 'food' || scene === 'night' ? 0.45 : 0.62;
+  const warmKeep = scene === 'night' ? 0.35 : scene === 'landscape' || scene === 'food' ? 0.45 : 0.62;
   d *= d < 0 ? warmKeep : 0.85;
   a *= 0.8;
   d = clamp(d, -0.25, 0.25) * conf; a = clamp(a, -0.15, 0.15) * conf;
@@ -127,6 +128,8 @@ export async function analyze(source, ctx, onProgress) {
   const prog = (p) => { try { onProgress && onProgress(p); } catch (_) { /* ignore */ } };
   const W = source.width, H = source.height;
   const scene = ctx.scene || 'other';
+  const night = scene === 'night' || !!ctx.night;
+  const nightFrames = Math.max(1, (ctx.night && +ctx.night.frames) || 1);
   const { w: pw, h: ph } = fitSize(W, H, 512);
   const n = pw * ph;
   const rgba = readRGBA(source, 0, 0, W, H, pw, ph);
@@ -152,11 +155,14 @@ export async function analyze(source, ctx, onProgress) {
     chromaSum += mx - Math.min(r, g, b);
   }
   const mono = chromaSum / n < 0.012;
+  let lampN = 0;
+  for (let i = 0; i < n; i++) if (maxS[i] > 0.97) lampN++;
+  const lamps = night && lampN / n > 0.002;
   const person = seg ? segPlane(seg, isPerson, pw, ph) : null;
   const skinP = seg || faces.length ? skinPlane(pw, ph, faces, seg, rgba, W).skin : null;
 
   // 1. white balance
-  const wb = mono ? { gains: [1, 1, 1], mag: 0 } : estimateWB(null, n, lin, gam, Y0, maxS, skinP, scene);
+  const wb = mono ? { gains: [1, 1, 1], mag: 0 } : estimateWB(null, n, lin, gam, Y0, maxS, skinP, night ? 'night' : scene);
   const wl = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     wl[i * 3] = lin[i * 3] * wb.gains[0]; wl[i * 3 + 1] = lin[i * 3 + 1] * wb.gains[1]; wl[i * 3 + 2] = lin[i * 3 + 2] * wb.gains[2];
@@ -264,7 +270,7 @@ export async function analyze(source, ctx, onProgress) {
       }
     }
   }
-  if (scene === 'night') ev = Math.min(ev, 0.8);
+  if (night) ev = Math.min(ev, 0.9);
   ev = clamp(ev, -1, 1.5);
   prog(0.4);
 
@@ -280,9 +286,10 @@ export async function analyze(source, ctx, onProgress) {
   const [d3, d98] = percentiles(dArr, [0.03, 0.98], -12, 8, 4096);
   const h0 = 1.2, s0 = 1.6;
   const hiSpan = d98, shSpan = -d3;
-  const kh = clamp(1 - 0.55 * smoothstep(h0 + 0.6, h0 + 3.0, hiSpan), 0.45, 1);
+  let kh = clamp(1 - 0.55 * smoothstep(h0 + 0.6, h0 + 3.0, hiSpan), 0.45, 1);
+  if (lamps) kh = Math.min(kh, 0.6);
   let ks = clamp(1 - 0.5 * smoothstep(s0 + 0.8, s0 + 3.5, shSpan), 0.5, 1);
-  if (scene === 'night') ks = Math.max(ks, 0.75);
+  if (night) ks = clamp(ks, 0.6, 0.8);
   prog(0.5);
   await yieldNow(); throwIfAborted(signal);
 
@@ -303,13 +310,13 @@ export async function analyze(source, ctx, onProgress) {
   const [q001, q999, q9995] = percentiles(Yg, [0.001, 0.999, 0.9995], 0, 2, 4096);
   const bp = q001 > 0.015 ? Math.min(q001 * 0.85, 0.12) : 0;
   let wpv = q999 < 0.93 ? Math.max(q999 * 1.02, 0.8) : 1;
-  if (scene === 'night') wpv = Math.max(wpv, 0.92);
+  if (night) wpv = Math.max(wpv, 0.92);
   let m1 = 0, m2 = 0;
   for (let i = 0; i < n; i++) { const y = clamp((Yg[i] - bp) / (wpv - bp), 0, 1); m1 += y; m2 += y * y; }
   m1 /= n; m2 /= n;
   const std = Math.sqrt(Math.max(0, m2 - m1 * m1));
   const contrast = clamp((0.22 - std) * 1.0, 0, 0.15);
-  const curve = { bp, wp: wpv, contrast, maxIn: Math.max(1, q9995) };
+  const curve = { bp, wp: wpv, contrast, maxIn: Math.max(1, q9995, lamps ? 1.35 : 1) };
   Ufull.curve = buildAutoCurve(curve);
   const dev = new Float32Array(n * 3);
   let satS = 0, satN = 0;
@@ -329,9 +336,15 @@ export async function analyze(source, ctx, onProgress) {
 
   // 6/7. noise + sharpening
   const noise = estimateNoise(source, W, H);
-  const dnL = smoothstep(0.006, 0.02, noise.l);
-  const dnC = smoothstep(0.004, 0.015, noise.c);
-  const sharpen = (SCENE_SHARP[scene] ?? 0.4) * (1 - 0.6 * dnL);
+  let dnL = smoothstep(0.006, 0.02, noise.l);
+  let dnC = smoothstep(0.004, 0.015, noise.c);
+  if (night) {
+    // merged stacks: more frames → less extra denoise needed
+    const fk = clamp(1.25 / Math.sqrt(nightFrames) + 0.25, 0.5, 1.2);
+    dnL = clamp(smoothstep(0.004, 0.016, noise.l) * fk, 0, 1);
+    dnC = clamp(Math.max(0.35, smoothstep(0.003, 0.01, noise.c)) * fk, 0, 1);
+  }
+  const sharpen = (SCENE_SHARP[night ? 'night' : scene] ?? 0.4) * (1 - 0.6 * dnL);
   const sharpenRadius = Math.max(0.8, Math.max(W, H) / 3200);
 
   // skin stats on developed proxy
@@ -339,18 +352,16 @@ export async function analyze(source, ctx, onProgress) {
   prog(0.68);
   await yieldNow(); throwIfAborted(signal);
 
-  // person mask guided coefficients
-  let pc = null, personFrac = 0;
+  let personFrac = 0;
   if (person) {
     for (let i = 0; i < n; i++) personFrac += person[i];
     personFrac /= n;
-    pc = guidedCoefs(g0, person, pw, ph, Math.max(2, Math.round(maxP / 60)), 2e-3);
   }
-  const coefA = new Float32Array(n * 4), coefB = new Float32Array(n * 4);
+  const hasPerson = !!person && personFrac > 0.02 && personFrac < 0.97;
+  const coefA = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     coefA[i * 4] = lt.A[i]; coefA[i * 4 + 1] = lt.B[i];
     coefA[i * 4 + 2] = tc ? tc.A[i] : 0; coefA[i * 4 + 3] = tc ? tc.B[i] : 1;
-    if (pc) { coefB[i * 4] = pc.A[i]; coefB[i * 4 + 1] = pc.B[i]; }
   }
 
   // 8-10. blemishes + mask textures
@@ -358,7 +369,59 @@ export async function analyze(source, ctx, onProgress) {
   prog(0.85);
   const { w: mw, h: mh } = fitSize(W, H, 1024);
   const mrgba = readRGBA(source, 0, 0, W, H, mw, mh);
-  const mt = buildMaskTextures(mw, mh, W, H, faces, seg, mrgba, blemishes, { ev: faceEV, faceG });
+  const nm = mw * mh;
+  // lamp halo map (night)
+  let glowPlane = null, glow = null;
+  if (night) {
+    const lamp = new Float32Array(nm), col = [0, 0, 0];
+    let lc = 0;
+    for (let i = 0; i < nm; i++) {
+      const mx = Math.max(mrgba[i * 4], mrgba[i * 4 + 1], mrgba[i * 4 + 2]) / 255;
+      const l = smoothstep(0.88, 0.99, mx);
+      lamp[i] = l;
+      if (l > 0.5) { col[0] += S2L[mrgba[i * 4]]; col[1] += S2L[mrgba[i * 4 + 1]]; col[2] += S2L[mrgba[i * 4 + 2]]; lc++; }
+    }
+    if (lc > nm * 0.0005) {
+      const r1 = Math.max(2, Math.round(Math.max(mw, mh) * 0.012)), r2 = r1 * 3;
+      const b1 = boxBlur(boxBlur(lamp, mw, mh, r1), mw, mh, r1), b2 = boxBlur(boxBlur(lamp, mw, mh, r2), mw, mh, r2);
+      const core = boxBlur(lamp, mw, mh, 1);
+      glowPlane = new Float32Array(nm);
+      for (let i = 0; i < nm; i++) glowPlane[i] = clamp((0.6 * b1[i] + 0.4 * b2[i]) * 2.5, 0, 1) * (1 - clamp(core[i] * 2, 0, 1));
+      const cm = Math.max(col[0], col[1], col[2]) || 1;
+      glow = { k: 0.16, col: col.map((v) => v / cm) };
+    }
+  }
+  const mt = buildMaskTextures(mw, mh, W, H, faces, seg, mrgba, blemishes, { ev: faceEV, faceG }, glowPlane);
+
+  // subject mask: person seg, else salient object
+  const guideM = new Float32Array(nm);
+  for (let i = 0; i < nm; i++) guideM[i] = lumaOf(mrgba[i * 4] / 255, mrgba[i * 4 + 1] / 255, mrgba[i * 4 + 2] / 255);
+  let subjAuto = null, maskConfidence = null, subjP = null;
+  if (hasPerson) {
+    subjAuto = segPlane(seg, isPerson, mw, mh);
+    subjP = person;
+    maskConfidence = 'high';
+  } else {
+    const om = objectMask(gam, pw, ph, g0);
+    if (om) { subjAuto = resizePlane(om, pw, ph, mw, mh); subjP = om; maskConfidence = 'low'; }
+  }
+  if (!subjAuto) subjAuto = new Float32Array(nm);
+  const coefB = subjectCoefs(subjAuto, guideM, mw, mh);
+  let palette = null;
+  if (subjP) {
+    const acc = [[0, 0, 0, 0], [0, 0, 0, 0]];
+    for (let i = 0; i < n; i++) {
+      const k2 = subjP[i] > 0.6 ? 1 : subjP[i] < 0.3 ? 0 : -1;
+      if (k2 < 0) continue;
+      const r = dev[i * 3], g = dev[i * 3 + 1], b = dev[i * 3 + 2], y = lumaOf(r, g, b);
+      const a = acc[k2];
+      a[0] += y; a[1] += (b - y) / 1.8556; a[2] += (r - y) / 1.5748; a[3]++;
+    }
+    if (acc[0][3] > 10 && acc[1][3] > 10) {
+      const m = (a) => [a[0] / a[3], a[1] / a[3], a[2] / a[3]];
+      palette = { bg: m(acc[0]), subj: m(acc[1]) };
+    }
+  }
   prog(0.97);
 
   let faceRef = 0;
@@ -378,10 +441,13 @@ export async function analyze(source, ctx, onProgress) {
     haze: { A, tmin: hazeTmin, omega: omegaHaze, glareArea, glareMean, on: hazeOn },
     curve, vib, sharpen, sharpenRadius, noise, dn: { l: dnL, c: dnC },
     skin, faces, faceRef, blemishes, blemR,
-    pw, ph, coefA, coefB,
-    mw, mh, maskA: mt.A, maskB: mt.B,
+    pw, ph, coefA,
+    mw, mh, maskA: mt.A, maskB: mt.B, coefB,
     teethFaces: mt.teethFaces, eyeFaces: mt.eyeFaces,
-    hasSkin, hasPerson: !!person && personFrac > 0.02 && personFrac < 0.97,
+    hasSkin, hasPerson,
+    night, glow,
+    guideM, subjAuto, subjEdit: new Float32Array(nm), maskVer: 0,
+    maskConfidence, hasSubjectMask: !!maskConfidence, subjBox: subjectBox(subjAuto, mw, mh), palette,
     lutN: LUT_N,
   };
 }

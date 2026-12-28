@@ -179,9 +179,9 @@ export function skinPlane(w, h, faces, seg, rgba, W) {
 /**
  * Full mask textures at mask resolution (RGBA8).
  * A: r skin, g eyes, b teeth region, a blemish heal
- * B: r under-eye, g face relight, b person (raw seg), a unused
+ * B: r under-eye, g face relight, b person (raw seg), a lamp-halo (night)
  */
-export function buildMaskTextures(mw, mh, W, H, faces, seg, rgba, blemishes, relight) {
+export function buildMaskTextures(mw, mh, W, H, faces, seg, rgba, blemishes, relight, glow) {
   const n = mw * mh;
   const A = new Uint8Array(n * 4), B = new Uint8Array(n * 4);
   const sc = mw / W;
@@ -249,7 +249,7 @@ export function buildMaskTextures(mw, mh, W, H, faces, seg, rgba, blemishes, rel
     B[o] = q(underB[i] * (1 - eyesB[i]));
     B[o + 1] = q(relB[i]);
     B[o + 2] = personB ? q(personB[i]) : 0;
-    B[o + 3] = 0;
+    B[o + 3] = glow ? q(glow[i]) : 0;
   }
   let skinPx = 0;
   for (let i = 0; i < n; i++) if (skin[i] > 0.5) skinPx++;

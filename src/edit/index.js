@@ -2,11 +2,31 @@
 import { analyze } from './analyze.js';
 import { GLRenderer } from './gl.js';
 import { renderCPU } from './cpu.js';
-import { buildUniforms, notesFor, normOpts, optsKey, NOTE_KEYS } from './params.js';
+import { buildUniforms, notesFor, normOpts, optsKey, coverXf, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES } from './params.js';
 import { TONES } from './tones.js';
-import { fitSize, freeCanvas, abortError, throwIfAborted } from './util.js';
+import { fitSize, freeCanvas, abortError, throwIfAborted, readRGBA, lumaOf } from './util.js';
+import { paintStrokes, composeMask, subjectCoefs, subjectBox, evalSubject, maskFrac } from './subject.js';
 
-export { TONES, NOTE_KEYS };
+export { TONES, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES };
+export { liveSupported, createLiveRenderer } from './live.js';
+
+const imgMeans = new WeakMap();
+function imageMean(img) {
+  if (imgMeans.has(img)) return imgMeans.get(img);
+  let m = null;
+  try {
+    const d = readRGBA(img, 0, 0, img.width, img.height, 32, 32);
+    let y = 0, cb = 0, cr = 0;
+    for (let i = 0; i < 1024; i++) {
+      const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255, l = lumaOf(r, g, b);
+      y += l; cb += (b - l) / 1.8556; cr += (r - l) / 1.5748;
+    }
+    m = [y / 1024, cb / 1024, cr / 1024];
+  } catch (_) { m = null; }
+  imgMeans.set(img, m);
+  return m;
+}
+
 
 const PREVIEW_CACHE = 4;
 
@@ -38,8 +58,10 @@ class EditSession {
     this.blemishCount = P.blemishes.length;
     this.hasSkin = P.hasSkin;
     this.hasPerson = P.hasPerson;
+    this.hasSubjectMask = P.hasSubjectMask;
+    this.maskConfidence = P.maskConfidence; // 'high' person seg, 'low' saliency object mask, null none
     // Global fixes only (beauty off, no blur); use notesFor(opts) for the full list.
-    this.notes = notesFor(P, { tone: 'natural', strength: 0.7, beauty: 'off', bgBlur: false });
+    this.notes = notesFor(P, { tone: 'natural', strength: 0.7, beauty: 'off', bg: { mode: 'none' } });
   }
 
   notesFor(opts) {
@@ -57,7 +79,7 @@ class EditSession {
   }
 
   /**
-   * @param {{tone?:string, strength?:number, beauty?:'off'|'light'|'medium', bgBlur?:boolean}} opts
+   * @param {{tone?:string, strength?:number, beauty?:'off'|'natural'|'medium'|'strong', bg?:{mode:string, amount?:number, color?:string, image?:CanvasImageSource}, bgBlur?:boolean}} opts
    * @param {{maxSide?:number}} [size]
    * @returns {Promise<HTMLCanvasElement>}
    */
@@ -82,12 +104,14 @@ class EditSession {
       await prev;
       const check = () => { if (seq !== this._seq || this._disposed) throw abortError(); };
       check();
-      const U = buildUniforms(P, o, w, h);
+      const img = o.bg.mode === 'replace' ? o.bg.image : null;
+      const bgInfo = img ? { imgMean: imageMean(img), imgXf: coverXf(img.width, img.height, P.W / P.H) } : null;
+      const U = buildUniforms(P, o, w, h, bgInfo);
       let out = null;
       const gl = this._getGL();
       if (gl) {
         try {
-          out = await gl.render(P, U, this._src, w, h, String(o.strength), check);
+          out = await gl.render(P, U, this._src, w, h, String(o.strength), check, img);
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
           if (!gl.lost) { // shader/driver failure → CPU for the rest of the session
@@ -99,7 +123,7 @@ class EditSession {
           out = null;
         }
       }
-      if (!out) out = await renderCPU(P, U, this._src, w, h, check, maxSide ? 1.2e6 : 3.2e6);
+      if (!out) out = await renderCPU(P, U, this._src, w, h, check, maxSide ? 1.2e6 : 3.2e6, img);
       if (seq !== this._seq || this._disposed) { freeCanvas(out); throw abortError(); }
       if (maxSide) {
         this._cache.set(key, out);
@@ -109,6 +133,34 @@ class EditSession {
     } finally {
       release();
     }
+  }
+
+  /**
+   * Manual subject-mask touch-up. strokes: [{points:[{x,y}], radius (fraction of width), add}].
+   * Pass { reset: true } as second arg to clear previous edits first.
+   */
+  editMask(strokes, { reset = false } = {}) {
+    if (this._disposed) return;
+    const P = this._P;
+    if (reset) P.subjEdit.fill(0);
+    paintStrokes(P.subjEdit, P.mw, P.mh, strokes);
+    const M = composeMask(P.subjAuto, P.subjEdit);
+    P.coefB = subjectCoefs(M, P.guideM, P.mw, P.mh);
+    P.subjBox = subjectBox(M, P.mw, P.mh) || P.subjBox;
+    P.maskVer++;
+    P.hasSubjectMask = maskFrac(M) > 0.003;
+    if (P.hasSubjectMask && !P.maskConfidence) P.maskConfidence = 'low';
+    if (!P.hasSubjectMask && P.maskConfidence === 'low' && !P.subjAuto.some((v) => v > 0.5)) P.maskConfidence = null;
+    this.hasSubjectMask = P.hasSubjectMask;
+    this.maskConfidence = P.maskConfidence;
+    this._cache.clear(); // results are stale (canvases stay owned by caller)
+  }
+
+  /** Refined subject mask at mask resolution (0..255). */
+  getMask() {
+    if (this._disposed) return null;
+    const P = this._P;
+    return { width: P.mw, height: P.mh, data: evalSubject(P.coefB, P.guideM, P.mw * P.mh) };
   }
 
   dispose() {
