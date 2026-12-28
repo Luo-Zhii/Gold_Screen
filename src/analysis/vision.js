@@ -13,7 +13,7 @@ export class Vision {
     try {
       this.w = new Worker(new URL('./vision-worker.js', import.meta.url)); // worker cổ điển
       this.w.onmessage = (e) => this._onMsg(e.data);
-      this.w.onerror = (e) => { this.available = false; this._rejectAll(e.message || 'worker error'); };
+      this.w.onerror = (e) => { this.available = false; this._rejectAll(e.message || 'worker error'); const r = this._readyRes; this._readyRes = null; r && r(false); }; // không bắt chờ 45 s
     } catch (e) {
       this.w = null;
     }
