@@ -1,0 +1,86 @@
+// Cài đặt (localStorage) + thư viện ảnh/video (IndexedDB). Không gửi gì lên mạng.
+const DEFAULTS = {
+  autoShot: true, timer: 0, voice: false, haptics: true, showGuide: true,
+  tone: 'natural', strength: 0.7, beauty: 'natural', slim: false, bg: 'none', bgAmount: 0.6,
+  night: 'auto', aspect: 'full', facing: 'environment', onboarded: false,
+  liveBeauty: 'natural', liveTone: 'natural', frame: null, arSticker: null, place: '',
+};
+
+const KEY = 'kv.settings';
+let cache = null;
+
+export const settings = new Proxy({}, {
+  get(_, k) { load(); return k in cache ? cache[k] : DEFAULTS[k]; },
+  set(_, k, v) { load(); cache[k] = v; try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch (_) { /* */ } return true; },
+});
+function load() {
+  if (cache) return;
+  try { cache = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { cache = {}; }
+}
+
+// ---------------- IndexedDB ----------------
+const DB_NAME = 'khung-vang';
+let dbp = null;
+function db() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('items')) {
+        const s = d.createObjectStore('items', { keyPath: 'id' });
+        s.createIndex('created', 'created');
+      }
+      if (!d.objectStoreNames.contains('stickers')) d.createObjectStore('stickers', { keyPath: 'id' });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  // Xin lưu trữ bền vững (Safari có thể xoá dữ liệu site sau 7 ngày không dùng nếu chưa cài PWA).
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) { /* */ }
+  return dbp;
+}
+
+function tx(store, mode, fn) {
+  return db().then((d) => new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    let out;
+    Promise.resolve(fn(s)).then((v) => { out = v; });
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  }));
+}
+const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+export function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/** item: {type:'photo'|'video', blob, thumb, width, height, duration?, meta?} */
+export async function addItem(item) {
+  const rec = { id: newId(), created: Date.now(), ...item };
+  await tx('items', 'readwrite', (s) => req(s.put(rec)));
+  return rec;
+}
+export async function updateItem(rec) { await tx('items', 'readwrite', (s) => req(s.put(rec))); return rec; }
+export async function getItem(id) { return tx('items', 'readonly', (s) => req(s.get(id))); }
+export async function deleteItem(id) { return tx('items', 'readwrite', (s) => req(s.delete(id))); }
+
+/** Danh sách mới nhất trước, không kèm blob lớn (trả về cả bản ghi; blob trong IDB được lazy-load bởi trình duyệt). */
+export async function listItems(type = null) {
+  const all = await tx('items', 'readonly', (s) => req(s.getAll()));
+  return all.filter((x) => !type || x.type === type).sort((a, b) => b.created - a.created);
+}
+
+export async function addUserSticker(blob, w, h) {
+  const rec = { id: 'u-' + newId(), created: Date.now(), blob, w, h };
+  await tx('stickers', 'readwrite', (s) => req(s.put(rec)));
+  return rec;
+}
+export async function listUserStickers() {
+  const all = await tx('stickers', 'readonly', (s) => req(s.getAll()));
+  return all.sort((a, b) => b.created - a.created);
+}
+export async function deleteUserSticker(id) { return tx('stickers', 'readwrite', (s) => req(s.delete(id))); }
+
+export function isQuotaError(e) { return e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')); }

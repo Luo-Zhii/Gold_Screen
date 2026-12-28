@@ -1,0 +1,173 @@
+/* Worker cổ điển chạy MediaPipe Tasks Vision (vendor/mediapipe 1.5.0).
+ * Dùng bundle CJS + shim `exports` vì loader wasm cần importScripts (module worker không có).
+ * Mọi toạ độ trả về chuẩn hoá 0..1 theo ảnh đầu vào. */
+/* global importScripts, FilesetResolver */
+'use strict';
+self.exports = {};
+self.module = { exports: self.exports };
+let MP = null;
+let loadErr = null;
+try {
+  importScripts('../../vendor/mediapipe/vision_bundle.cjs');
+  MP = self.module.exports && self.module.exports.FaceLandmarker ? self.module.exports : self.exports;
+} catch (e) { loadErr = String(e && e.message || e); }
+
+const BASE = new URL('../../', self.location.href).href;
+const FILESET = {
+  wasmLoaderPath: BASE + 'vendor/mediapipe/wasm/vision_wasm_internal.js',
+  wasmBinaryPath: BASE + 'vendor/mediapipe/wasm/vision_wasm_internal.wasm',
+};
+const MODELS = {
+  face: BASE + 'vendor/models/face_landmarker.task',
+  pose: BASE + 'vendor/models/pose_landmarker_lite.task',
+  object: BASE + 'vendor/models/efficientdet_lite0.tflite',
+  seg: BASE + 'vendor/models/selfie_multiclass_256x256.tflite',
+};
+
+const tasks = {};   // name -> { inst, mode }
+const failed = {};
+let delegate = 'GPU';
+let tsLast = 0;
+const nextTs = () => { const n = Math.max(performance.now(), tsLast + 1); tsLast = n; return n; };
+
+async function create(name, mode) {
+  if (!MP) throw new Error(loadErr || 'mediapipe missing');
+  const base = (d) => ({ baseOptions: { modelAssetPath: MODELS[name], delegate: d }, runningMode: mode });
+  const opts = (d) => {
+    const o = base(d);
+    if (name === 'face') Object.assign(o, { numFaces: 6, minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.5, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    if (name === 'pose') Object.assign(o, { numPoses: 4, minPoseDetectionConfidence: 0.45, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5, outputSegmentationMasks: false });
+    if (name === 'object') Object.assign(o, { maxResults: 6, scoreThreshold: 0.35 });
+    if (name === 'seg') Object.assign(o, { outputCategoryMask: true, outputConfidenceMasks: false });
+    return o;
+  };
+  const Cls = { face: MP.FaceLandmarker, pose: MP.PoseLandmarker, object: MP.ObjectDetector, seg: MP.ImageSegmenter }[name];
+  try {
+    return await Cls.createFromOptions(FILESET, opts(delegate));
+  } catch (e) {
+    if (delegate === 'GPU') { // GPU trong worker có thể không có (Safari cũ) → CPU
+      delegate = 'CPU';
+      return Cls.createFromOptions(FILESET, opts('CPU'));
+    }
+    throw e;
+  }
+}
+
+async function get(name, mode) {
+  if (failed[name]) return null;
+  let t = tasks[name];
+  try {
+    if (!t) {
+      t = tasks[name] = { inst: await create(name, mode), mode };
+    } else if (t.mode !== mode) {
+      await t.inst.setOptions({ runningMode: mode });
+      t.mode = mode;
+    }
+    return t.inst;
+  } catch (e) {
+    failed[name] = String(e && e.message || e);
+    delete tasks[name];
+    return null;
+  }
+}
+
+function faceOut(r) {
+  const out = [];
+  const n = r.faceLandmarks ? r.faceLandmarks.length : 0;
+  for (let i = 0; i < n; i++) {
+    const L = r.faceLandmarks[i];
+    const arr = new Float32Array(L.length * 3);
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+    for (let j = 0; j < L.length; j++) {
+      const p = L[j];
+      arr[j * 3] = p.x; arr[j * 3 + 1] = p.y; arr[j * 3 + 2] = p.z;
+      if (j < 468) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+    }
+    const bs = {};
+    const cats = r.faceBlendshapes && r.faceBlendshapes[i] && r.faceBlendshapes[i].categories;
+    if (cats) for (const c of cats) if (/eyeBlink|mouthSmile|jawOpen/.test(c.categoryName)) bs[c.categoryName] = c.score;
+    let yaw = 0, pitch = 0, roll = 0;
+    const m = r.facialTransformationMatrixes && r.facialTransformationMatrixes[i];
+    if (m && m.data && m.data.length >= 16) {
+      const d = m.data; // column-major 4x4
+      const r00 = d[0], r10 = d[1], r20 = d[2], r21 = d[6], r22 = d[10];
+      yaw = Math.atan2(-r20, Math.hypot(r21, r22)) * 180 / Math.PI;
+      pitch = Math.atan2(r21, r22) * 180 / Math.PI;
+      roll = Math.atan2(r10, r00) * 180 / Math.PI;
+    }
+    out.push({ lm: arr, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, blink: [bs.eyeBlinkLeft || 0, bs.eyeBlinkRight || 0], smile: ((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) / 2, yaw, pitch, roll });
+  }
+  return out;
+}
+
+function poseOut(r) {
+  const out = [];
+  for (const L of r.landmarks || []) {
+    const arr = new Float32Array(33 * 4);
+    for (let j = 0; j < 33 && j < L.length; j++) {
+      arr[j * 4] = L[j].x; arr[j * 4 + 1] = L[j].y; arr[j * 4 + 2] = L[j].z; arr[j * 4 + 3] = L[j].visibility ?? 1;
+    }
+    out.push(arr);
+  }
+  return out;
+}
+
+function objOut(r, w, h) {
+  return (r.detections || []).map((d) => ({
+    label: d.categories && d.categories[0] ? d.categories[0].categoryName : '',
+    score: d.categories && d.categories[0] ? d.categories[0].score : 0,
+    box: d.boundingBox ? { x: d.boundingBox.originX / w, y: d.boundingBox.originY / h, w: d.boundingBox.width / w, h: d.boundingBox.height / h } : null,
+  })).filter((d) => d.box);
+}
+
+function segOut(r) {
+  const m = r.categoryMask;
+  if (!m) return null;
+  const data = new Uint8Array(m.getAsUint8Array());
+  const out = { width: m.width, height: m.height, categories: data };
+  try { m.close(); } catch (_) { /* */ }
+  try { r.close && r.close(); } catch (_) { /* */ }
+  return out;
+}
+
+async function run(msg) {
+  const { bitmap, want = {}, still } = msg;
+  const mode = still ? 'IMAGE' : 'VIDEO';
+  const res = { type: 'result', id: msg.id, faces: null, poses: null, objects: null, seg: null, ms: 0 };
+  const t0 = performance.now();
+  const w = bitmap.width, h = bitmap.height;
+  const call = (inst, fnImg, fnVid) => (still ? inst[fnImg](bitmap) : inst[fnVid](bitmap, nextTs()));
+  try {
+    if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo')); }
+    if (want.pose) { const p = await get('pose', mode); if (p) res.poses = poseOut(call(p, 'detect', 'detectForVideo')); }
+    if (want.object) { const o = await get('object', mode); if (o) res.objects = objOut(call(o, 'detect', 'detectForVideo'), w, h); }
+    if (want.seg) { const s = await get('seg', mode); if (s) res.seg = segOut(call(s, 'segment', 'segmentForVideo')); }
+  } catch (e) {
+    res.error = String(e && e.message || e);
+  }
+  try { bitmap.close(); } catch (_) { /* */ }
+  res.ms = performance.now() - t0;
+  res.failed = failed;
+  const transfer = [];
+  if (res.faces) for (const f of res.faces) transfer.push(f.lm.buffer);
+  if (res.poses) for (const p of res.poses) transfer.push(p.buffer);
+  if (res.seg) transfer.push(res.seg.categories.buffer);
+  self.postMessage(res, transfer);
+}
+
+let chain = Promise.resolve();
+self.onmessage = (ev) => {
+  const msg = ev.data;
+  chain = chain.then(async () => {
+    if (msg.type === 'init') {
+      const ok = {};
+      for (const n of msg.preload || []) ok[n] = !!(await get(n, 'VIDEO'));
+      self.postMessage({ type: 'ready', ok, delegate, loadErr, failed });
+    } else if (msg.type === 'frame') {
+      await run(msg);
+    } else if (msg.type === 'warm') {
+      await get(msg.task, msg.mode || 'VIDEO');
+      self.postMessage({ type: 'warmed', task: msg.task, ok: !failed[msg.task] });
+    }
+  }).catch((e) => self.postMessage({ type: 'error', id: msg.id, error: String(e && e.message || e) }));
+};
