@@ -168,8 +168,8 @@ public class NativeCam {
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY) // bấm là chụp như camera thường (chất lượng cao nhất mất ~3 s)
                     .setResolutionSelector(new ResolutionSelector.Builder()
                             .setAspectRatioStrategy(ars)
-                            // ~12 MP như camera Samsung mặc định (gộp điểm ảnh, ít nhiễu); 50 MP làm chụp + mở ảnh chậm gấp 4
-                            .setResolutionStrategy(new ResolutionStrategy(new Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                            // ~12-13 MP như camera Samsung mặc định (A14: sau 4080×3060, trước 4128×3096); 50 MP chậm gấp 4
+                            .setResolutionStrategy(new ResolutionStrategy(new Size(4160, 3120), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                             .build())
                     .setTargetRotation(rot)
                     .build();
