@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Khung Vàng">
+<meta name="description" content="Máy ảnh tự hướng dẫn bố cục tỉ lệ vàng, tự chỉnh ảnh đẹp.">
+<title>Khung Vàng</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14.5-3.5M20 4v4h-4"/><path d="M20 15a8 8 0 0 1-14.5 3.5M4 20v-4h4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-pose" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5l-3 6M12 15l3 6"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+    <symbol id="i-tone" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-bg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6 21c1-3.5 3.5-5 6-5s5 1.5 6 5"/></symbol>
+    <symbol id="i-deco" viewBox="0 0 24 24"><path d="M14 3H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h7l7-7V7a4 4 0 0 0-4-4z"/><path d="M14 21v-3a4 4 0 0 1 4-4h3"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="14" cy="10" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-clap" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="m3 9 2.5-5 4 1-2.5 4M9.5 5l4 1-2.5 4M15.5 7l4 1-1 1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  </defs>
+</svg>
+
+<main id="app" class="app">
+  <!-- ===================== CAMERA ===================== -->
+  <section id="scr-camera" class="screen is-active" aria-label="Camera">
+    <div class="stage-wrap" id="stage-wrap">
+      <div id="stage" class="stage">
+        <video id="video" class="stage-media" playsinline muted autoplay></video>
+        <canvas id="fx" class="stage-media" hidden></canvas>
+        <canvas id="overlay" class="stage-overlay"></canvas>
+        <div id="flash" class="flash"></div>
+      </div>
+    </div>
+
+    <header class="cam-top">
+      <button class="icon-btn" id="btn-settings" data-i18n-aria="ui.settings"><svg><use href="#i-gear"/></svg></button>
+      <div class="cam-top-mid">
+        <span class="pill" id="scene-pill" hidden></span>
+        <span class="pill score" id="score-pill" hidden></span>
+        <span class="pill rec" id="rec-pill" hidden></span>
+      </div>
+      <button class="pill-btn" id="btn-aspect" data-i18n-aria="ui.aspect"><svg><use href="#i-crop"/></svg><span id="aspect-label"></span></button>
+      <button class="icon-btn" id="btn-night" data-i18n-aria="mode.night"><svg><use href="#i-moon"/></svg></button>
+      <button class="icon-btn" id="btn-torch" data-i18n-aria="ui.torch" hidden><svg><use href="#i-bolt"/></svg></button>
+    </header>
+
+    <div id="tip" class="tip" aria-live="polite" hidden></div>
+    <div id="pose-hud" class="pose-hud" hidden><span id="pose-pct"></span><button class="mini-x" id="pose-off" data-i18n-aria="ui.pose_off"><svg><use href="#i-x"/></svg></button></div>
+    <div id="script-hud" class="script-hud" hidden></div>
+
+    <footer class="cam-bottom">
+      <div class="quick-row" role="toolbar">
+        <button class="quick" id="q-pose"><svg><use href="#i-pose"/></svg><span data-i18n="ui.pose"></span></button>
+        <button class="quick" id="q-beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
+        <button class="quick" id="q-tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
+        <button class="quick" id="q-bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
+        <button class="quick" id="q-deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
+        <button class="quick" id="q-script" hidden><svg><use href="#i-clap"/></svg><span data-i18n="ui.script"></span></button>
+      </div>
+      <div class="shutter-row">
+        <button class="thumb-btn" id="btn-gallery" data-i18n-aria="ui.gallery"><img id="last-thumb" alt="" hidden><svg><use href="#i-image"/></svg></button>
+        <div class="shutter-wrap">
+          <button class="shutter" id="btn-shutter" data-i18n-aria="ui.shutter"><span class="shutter-ring"></span><span class="shutter-core"></span></button>
+        </div>
+        <button class="icon-btn lg" id="btn-flip" data-i18n-aria="ui.flip"><svg><use href="#i-flip"/></svg></button>
+      </div>
+      <div class="mode-row" role="tablist">
+        <button class="mode is-on" data-mode="photo" role="tab" data-i18n="mode.photo"></button>
+        <button class="mode" data-mode="video" role="tab" data-i18n="mode.video"></button>
+      </div>
+    </footer>
+
+    <div id="cam-error" class="cam-error" hidden>
+      <p id="cam-error-text"></p>
+      <div class="row">
+        <button class="btn" id="btn-cam-retry" data-i18n="ui.retry"></button>
+        <button class="btn primary" id="btn-cam-open" data-i18n="ui.open_photo"></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== EDITOR (ảnh) ===================== -->
+  <section id="scr-editor" class="screen" aria-label="Editor">
+    <header class="bar">
+      <button class="icon-btn" id="ed-back" data-i18n-aria="ui.back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-mid"><span class="pill score" id="ed-score" hidden></span></div>
+      <button class="icon-btn" id="ed-share" data-i18n-aria="ui.share"><svg><use href="#i-share"/></svg></button>
+      <button class="btn primary sm" id="ed-save" data-i18n="ui.save"></button>
+    </header>
+    <div class="ed-view">
+      <div class="ed-canvas" id="ed-box">
+        <canvas id="ed-canvas"></canvas>
+        <canvas id="ed-layer" class="ed-layer"></canvas>
+        <div class="busy" id="ed-busy" hidden><span class="spinner"></span><span id="ed-busy-text"></span></div>
+      </div>
+    </div>
+    <p class="ed-comment" id="ed-comment"></p>
+    <div class="ed-crop-row" id="ed-crop-row" hidden>
+      <button class="chip" id="ed-crop-auto" data-i18n="ui.auto_crop"></button>
+      <button class="chip" id="ed-crop-orig" data-i18n="ui.keep_original"></button>
+    </div>
+    <nav class="ed-tabs" role="tablist" id="ed-tabs">
+      <button class="ed-tab is-on" data-tab="tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
+      <button class="ed-tab" data-tab="beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
+      <button class="ed-tab" data-tab="bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
+      <button class="ed-tab" data-tab="deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
+    </nav>
+    <div class="ed-panel" id="ed-panel"></div>
+  </section>
+
+  <!-- ===================== VIDEO ===================== -->
+  <section id="scr-video" class="screen" aria-label="Video">
+    <header class="bar">
+      <button class="icon-btn" id="vr-back" data-i18n-aria="ui.back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-mid"><span class="pill" id="vr-info"></span></div>
+      <button class="icon-btn" id="vr-share" data-i18n-aria="ui.share"><svg><use href="#i-share"/></svg></button>
+      <button class="btn primary sm" id="vr-export" data-i18n="ui.export_video"></button>
+    </header>
+    <div class="ed-view">
+      <div class="ed-canvas" id="vr-box">
+        <canvas id="vr-canvas"></canvas>
+        <canvas id="vr-layer" class="ed-layer"></canvas>
+        <div class="busy" id="vr-busy" hidden><span class="spinner"></span><span id="vr-busy-text"></span></div>
+      </div>
+    </div>
+    <div class="ed-crop-row">
+      <button class="chip" id="vr-play" aria-pressed="false">▶</button>
+      <button class="chip" id="vr-stab" data-i18n="ui.stabilize"></button>
+      <button class="chip" id="vr-trim" data-i18n="ui.trim"></button>
+    </div>
+    <nav class="ed-tabs" role="tablist" id="vr-tabs">
+      <button class="ed-tab is-on" data-tab="tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
+      <button class="ed-tab" data-tab="beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
+      <button class="ed-tab" data-tab="bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
+      <button class="ed-tab" data-tab="deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
+    </nav>
+    <div class="ed-panel" id="vr-panel"></div>
+  </section>
+
+  <!-- ===================== GALLERY ===================== -->
+  <section id="scr-gallery" class="screen" aria-label="Gallery">
+    <header class="bar">
+      <button class="icon-btn" id="gl-back" data-i18n-aria="ui.back"><svg><use href="#i-back"/></svg></button>
+      <div class="seg" role="tablist" id="gl-seg">
+        <button class="seg-btn is-on" data-type="photo" data-i18n="ui.photos"></button>
+        <button class="seg-btn" data-type="video" data-i18n="ui.videos"></button>
+      </div>
+      <button class="chip" id="gl-select" data-i18n="ui.select"></button>
+    </header>
+    <div class="gl-scroll" id="gl-scroll">
+      <div class="gl-actions">
+        <button class="act" id="gl-open-photo"><svg><use href="#i-image"/></svg><span data-i18n="ui.open_photo"></span></button>
+        <button class="act" id="gl-open-video"><svg><use href="#i-video"/></svg><span data-i18n="ui.open_video"></span></button>
+        <button class="act" id="gl-collage"><svg><use href="#i-grid"/></svg><span data-i18n="ui.collage"></span></button>
+      </div>
+      <div class="gl-grid" id="gl-grid"></div>
+      <p class="empty" id="gl-empty" data-i18n="ui.empty_gallery" hidden></p>
+    </div>
+    <div class="sel-bar" id="gl-selbar" hidden>
+      <span id="gl-selcount"></span>
+      <button class="icon-btn" id="gl-del" data-i18n-aria="ui.delete"><svg><use href="#i-trash"/></svg></button>
+      <button class="btn primary sm" id="gl-make"></button>
+    </div>
+  </section>
+
+  <!-- ===================== COLLAGE ===================== -->
+  <section id="scr-collage" class="screen" aria-label="Collage">
+    <header class="bar">
+      <button class="icon-btn" id="cl-back" data-i18n-aria="ui.back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-mid"></div>
+      <button class="icon-btn" id="cl-share" data-i18n-aria="ui.share"><svg><use href="#i-share"/></svg></button>
+      <button class="btn primary sm" id="cl-save" data-i18n="ui.save"></button>
+    </header>
+    <div class="ed-view">
+      <div class="ed-canvas" id="cl-box">
+        <canvas id="cl-canvas"></canvas>
+        <canvas id="cl-layer" class="ed-layer"></canvas>
+        <div class="busy" id="cl-busy" hidden><span class="spinner"></span><span id="cl-busy-text"></span></div>
+      </div>
+    </div>
+    <div class="cl-rows">
+      <div class="chips-row" id="cl-aspects"></div>
+      <div class="chips-row">
+        <button class="chip" id="cl-layout"><svg><use href="#i-shuffle"/></svg><span data-i18n="ui.change_layout"></span></button>
+        <div class="chips-inline" id="cl-gaps"></div>
+      </div>
+      <div class="chips-row" id="cl-tones"></div>
+      <div class="chips-row">
+        <button class="chip" id="cl-deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <header class="sheet-head">
+    <h2 id="sheet-title"></h2>
+    <button class="icon-btn" id="sheet-close" data-i18n-aria="ui.close"><svg><use href="#i-x"/></svg></button>
+  </header>
+  <div class="sheet-body" id="sheet-body"></div>
+</section>
+
+<section class="onboard" id="onboard" hidden>
+  <div class="ob-card">
+    <canvas id="ob-art" width="320" height="200" aria-hidden="true"></canvas>
+    <h2 id="ob-title"></h2>
+    <p id="ob-body"></p>
+    <div class="ob-dots" id="ob-dots"></div>
+    <button class="btn primary block" id="ob-next"></button>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<input type="file" id="file-photo" accept="image/*" multiple hidden>
+<input type="file" id="file-video" accept="video/*" hidden>
+<input type="file" id="file-bg" accept="image/*" hidden>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

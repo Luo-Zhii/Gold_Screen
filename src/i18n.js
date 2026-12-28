@@ -79,6 +79,9 @@ const VI = {
   'ob.2t': 'Chụp xong là đẹp', 'ob.2b': 'Ảnh tự cắt lại theo bố cục và tự chỉnh màu, da, ánh sáng. Chạm thẻ Tông để đổi chất ảnh; giữ ảnh để so với gốc.',
   'ob.3t': 'Thêm nữa', 'ob.3b': 'Dáng mẫu nam/nữ, video có kịch bản, trang trí, xoá phông, chụp đêm và ghép ảnh — đều tự động.',
   'ob.next': 'Tiếp', 'ob.start': 'Bắt đầu',
+  'fg.minimal': 'Tối giản', 'fg.tet': 'Tết', 'fg.midautumn': 'Trung thu', 'fg.christmas': 'Giáng sinh', 'fg.birthday': 'Sinh nhật',
+  'fg.love': 'Tình yêu', 'fg.travel': 'Du lịch', 'fg.vietnam': 'Việt Nam', 'fg.cute': 'Dễ thương',
+  'pg.female': 'Nữ', 'pg.male': 'Nam', 'pg.couple': 'Cặp đôi', 'pg.group': 'Nhóm', 'pg.selfie': 'Selfie', 'pg.suggest': 'Hợp cảnh',
   // video
   'v.recording': 'Đang quay', 'v.countdown': 'Bắt đầu sau {n}', 'v.stab': 'Ổn định', 'v.saved': 'Đã lưu video',
   'v.unsupported': 'Trình duyệt này không quay được video.', 'v.merging': 'Đang ghép cảnh…',
@@ -146,6 +149,9 @@ const EN = {
   'ob.2t': 'Great right away', 'ob.2b': 'Photos are auto-cropped and auto-corrected (color, skin, light). Tap a Tone card to change the look; hold the photo to compare.',
   'ob.3t': 'And more', 'ob.3b': 'Pose guides, scripted video, stickers & frames, background removal, night shots and collages — all automatic.',
   'ob.next': 'Next', 'ob.start': 'Start',
+  'fg.minimal': 'Minimal', 'fg.tet': 'Lunar New Year', 'fg.midautumn': 'Mid-Autumn', 'fg.christmas': 'Christmas', 'fg.birthday': 'Birthday',
+  'fg.love': 'Love', 'fg.travel': 'Travel', 'fg.vietnam': 'Vietnam', 'fg.cute': 'Cute',
+  'pg.female': 'Women', 'pg.male': 'Men', 'pg.couple': 'Couples', 'pg.group': 'Groups', 'pg.selfie': 'Selfie', 'pg.suggest': 'For this scene',
   'v.recording': 'Recording', 'v.countdown': 'Starting in {n}', 'v.stab': 'Stability', 'v.saved': 'Video saved',
   'v.unsupported': 'This browser cannot record video.', 'v.merging': 'Joining shots…',
 };
