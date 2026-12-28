@@ -5,6 +5,7 @@ import { POSES, ASPECTS, posesFor } from '../data/poses.js';
 import { templatePerson, drawFigure } from '../pose/match.js';
 import { BACKDROPS, drawBackdrop } from '../deco/backgrounds.js';
 import { openSheet, closeSheet, tileGrid, section, chipRow } from './shell.js';
+import { PORTRAIT_PRESETS, portraitPresetSwatch } from '../edit/index.js';
 
 export const TONE_IDS = ['natural', 'clear', 'warm', 'film', 'bw'];
 export const BEAUTY_IDS = ['off', 'natural', 'medium', 'strong'];
@@ -47,6 +48,11 @@ export function toneItems(preview) {
       const g = ctx2d(cv, true); sampleScene(g, cv.width, cv.height); toneSwatchPixels(g, cv.width, cv.height, id);
     },
   }));
+}
+
+/** Thẻ preset chân dung; preview(id, canvas) tuỳ chọn để vẽ bằng ảnh thật. */
+export function portraitPresetItems() {
+  return PORTRAIT_PRESETS.map((id) => ({ id, label: t('pp.' + id), draw: (cv) => portraitPresetSwatch(ctx2d(cv), cv.width, cv.height, id) }));
 }
 
 export function beautyItems() {

@@ -91,7 +91,7 @@ export class Gallery {
     if (it.type === 'video') { this.app.openVideo({ blob: it.blob, mime: it.mime, from: 'gallery', item: it }); return; }
     try {
       const source = await blobToBitmap(it.blob);
-      this.app.openEditor({ source, from: 'gallery', item: it, snapshot: it.meta && it.meta.portrait ? { portrait: it.meta.portrait } : null });
+      this.app.openEditor({ source, from: 'gallery', item: it });
     } catch (e) { if (!isAbort(e)) toast(String(e.message || e)); }
   }
 

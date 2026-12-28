@@ -1,4 +1,5 @@
 // Song ngữ Việt (mặc định) / Anh. t('key', {n: 3}) thay {n}.
+import { STRINGS as EDIT_PORTRAIT } from './edit/portrait-strings.js';
 const VI = {
   app: 'Khung Vàng',
   // chế độ
@@ -164,6 +165,11 @@ const EN = {
   'ui.zoom_manual': 'Can’t zoom {z}× on this device — step back a little more.', 'ui.group_fixed': 'Swapped {n} closed-eye face(s) from another frame ({p}% confidence).',
 };
 
+// chuỗi do các module riêng giữ (không ghi đè khoá đã có ở đây)
+for (const src of [EDIT_PORTRAIT]) {
+  for (const k in src.vi) if (!(k in VI)) VI[k] = src.vi[k];
+  for (const k in src.en) if (!(k in EN)) EN[k] = src.en[k];
+}
 const DICTS = { vi: VI, en: EN };
 let lang = localStorage.getItem('kv.lang') === 'en' ? 'en' : 'vi';
 

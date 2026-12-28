@@ -10,7 +10,7 @@ import { drawBackdrop } from '../deco/backgrounds.js';
 import { paletteFromImage } from '../deco/palette.js';
 import { suggestBackdrop } from '../deco/suggest.js';
 import { go, back, cardRow, tileGrid, section, slider, toast, busy } from './shell.js';
-import { toneItems, beautyItems, bgItems, backdropItems } from './pickers.js';
+import { toneItems, beautyItems, bgItems, backdropItems, portraitPresetItems } from './pickers.js';
 import { newDeco, hasDeco, renderDecorated, contentRect, StickerLayer, openDecorSheet, registerUserSticker } from './decor.js';
 
 const PREVIEW_SIDE = () => Math.min(1800, Math.round(Math.max(window.innerWidth, window.innerHeight) * Math.min(2, window.devicePixelRatio || 1)));
@@ -67,8 +67,10 @@ export class Editor {
       strength: settings.strength,
       beauty: snap.liveBeauty || settings.beauty,
       bg: { mode: (snap.bg && snap.bg.mode) || 'none', amount: (snap.bg && snap.bg.amount) || settings.bgAmount, backdrop: snap.bg && snap.bg.backdrop },
+      portrait: snap.portrait ? (snap.portrait.preset || 'natural') : null,
     };
-    this.tab = 'tone';
+    this.portraitSnap = snap.portrait || null;
+    this.tab = snap.portrait ? 'portrait' : 'tone';
     $('#ed-comment').textContent = '';
     $('#ed-score').hidden = true;
     $('#ed-panel').innerHTML = '';
@@ -184,11 +186,14 @@ export class Editor {
     this.faces = faces;
     this.session = await prepareEdit(this.C, {
       scene: this.scene,
+      portrait: !!this.o.portrait,
       faces: faces.map((f) => ({ box: f.box, landmarks: f.landmarks, blink: f.blink })),
       seg,
       night: this.opts.night || undefined,
     });
     this.palette = null;
+    $('#ed-tab-portrait').hidden = !(faces.length || this.session.hasPerson);
+    if (this.tab === 'portrait' && $('#ed-tab-portrait').hidden) { this.tab = 'tone'; this.o.portrait = null; }
     const ev = evaluate(this.F, this.scene, { rect: r || { x: 0, y: 0, w: 1, h: 1 } });
     this.eval = ev;
     const sc = $('#ed-score');
@@ -210,7 +215,7 @@ export class Editor {
     }
     return b;
   }
-  _renderOpts() { return { tone: this.o.tone, strength: this.o.strength, beauty: this.o.beauty, bg: this._bgOpts() }; }
+  _renderOpts() { return { tone: this.o.tone, strength: this.o.strength, beauty: this.o.beauty, bg: this._bgOpts(), portrait: this.o.portrait ? { preset: this.o.portrait } : undefined }; }
 
   async _render() {
     const out = await this.session.render(this._renderOpts(), { maxSide: PREVIEW_SIDE() });
@@ -233,6 +238,9 @@ export class Editor {
     if (this.deg) parts.unshift(t('n.level', { d: Math.abs(this.deg) }));
     if (this.opts.night && this.opts.night.frames > 1) parts.unshift(t('n.merged', { n: this.opts.night.frames }));
     let s = explain(this.eval, t);
+    const ps = this.portraitSnap;
+    if (ps && ps.light) s += ' ' + t('pl.' + ps.light) + '.';
+    if (ps && ps.group && ps.group.replaced) s += ' ' + t('ui.group_fixed', { n: ps.group.replaced, p: Math.round((ps.group.confidence || 0) * 100) });
     if (parts.length) s += ' ' + t('n.prefix') + parts.slice(0, 5).join(', ') + '.';
     $('#ed-comment').textContent = s;
   }
@@ -270,9 +278,14 @@ export class Editor {
     if (!this.session) return;
     if (this.tab === 'tone') {
       const items = toneItems();
-      p.append(cardRow(items, this.o.tone, (id) => { this.o.tone = id; settings.tone = id; this._rerender(); }));
+      p.append(cardRow(items, this.o.portrait ? null : this.o.tone, (id) => { this.o.tone = id; settings.tone = id; this.o.portrait = null; this._rerender(); }));
       p.append(slider(t('ui.strength'), this.o.strength, (v, final) => { this.o.strength = v; settings.strength = v; if (final) this._rerender(); }));
       this._tonePreviews(p, items);
+    } else if (this.tab === 'portrait') {
+      const items = [{ id: 'off', label: t('ui.none'), draw: (cv) => { const g = ctx2d(cv); g.fillStyle = '#2a2a35'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#777'; g.lineWidth = 6; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.width * 0.22, 0, 7); g.moveTo(cv.width * 0.34, cv.height * 0.66); g.lineTo(cv.width * 0.66, cv.height * 0.34); g.stroke(); } }, ...portraitPresetItems()];
+      p.append(cardRow(items, this.o.portrait || 'off', (id) => { this.o.portrait = id === 'off' ? null : id; this._rerender(); }));
+      p.append(cardRow(beautyItems(), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); }, { size: 96 }));
+      this._tonePreviews(p, items.slice(1), 'portrait');
     } else if (this.tab === 'beauty') {
       p.append(cardRow(beautyItems(), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); }));
       if (!this.session.hasSkin) p.append(el('p', { class: 'ed-comment', text: t('g.find_subject') }));
@@ -324,14 +337,14 @@ export class Editor {
   }
 
   /** Ảnh xem trước nhỏ cho từng thẻ Tông, vẽ lần lượt để không tranh với bản chính. */
-  async _tonePreviews(p, items) {
+  async _tonePreviews(p, items, kind = 'tone') {
     const sess = this.session;
     await new Promise((r) => setTimeout(r, 60));
-    const cvs = p.querySelectorAll('.card canvas');
+    const cvs = [...p.querySelector('.cards').querySelectorAll('.card canvas')].slice(kind === 'portrait' ? 1 : 0);
     for (let i = 0; i < items.length; i++) {
       if (sess !== this.session || !cvs[i]) return;
       try {
-        const c = await sess.render({ ...this._renderOpts(), tone: items[i].id }, { maxSide: 160 });
+        const c = await sess.render(kind === 'portrait' ? { ...this._renderOpts(), portrait: { preset: items[i].id } } : { ...this._renderOpts(), tone: items[i].id, portrait: undefined }, { maxSide: 160 });
         const g = ctx2d(cvs[i]);
         const s = Math.max(cvs[i].width / c.width, cvs[i].height / c.height);
         g.drawImage(c, (cvs[i].width - c.width * s) / 2, (cvs[i].height - c.height * s) / 2, c.width * s, c.height * s);
@@ -446,7 +459,7 @@ export class Editor {
     if (explicit) busy('#ed-busy', true, t('ui.processing'));
     try {
       const r = await this._exportBlob();
-      const meta = { scene: this.scene, score: this.eval ? this.eval.score : null, comment: $('#ed-comment').textContent };
+      const meta = { scene: this.scene, score: this.eval ? this.eval.score : null, comment: $('#ed-comment').textContent, portrait: this.o.portrait || null };
       if (this.item) this.item = await updateItem({ ...this.item, blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta });
       else this.item = await dbAdd({ type: 'photo', blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta });
       this.app.refreshThumb(r.thumb);

@@ -210,6 +210,7 @@ input, select, textarea { font-size: 16px; }
 .ed-tab { flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; color: var(--muted); border-radius: var(--r-sm); }
 .ed-tab.is-on { color: var(--gold-2); }
 .ed-tab svg { width: 22px; height: 22px; }
+.ed-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-panel { flex: none; padding: var(--s2) 0 calc(var(--safe-b) + var(--s3)); min-height: 128px; }
 
 .cards { display: flex; gap: var(--s2); overflow-x: auto; overflow-y: hidden; padding: 2px calc(var(--safe-r) + var(--s3)) var(--s2) calc(var(--safe-l) + var(--s3)); scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: none; }
