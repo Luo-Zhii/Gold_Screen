@@ -21,6 +21,7 @@ export class Camera {
 
   async start({ facing = this.facing, purpose = this.purpose, audio = false } = {}) {
     this.stop();
+    const tok = this._tok; // bấm đổi camera/chế độ liên tiếp hoặc ẩn app khi đang xin luồng → luồng cũ phải tắt
     this.facing = facing;
     this.purpose = purpose;
     const hasIC = 'ImageCapture' in window;
@@ -37,12 +38,18 @@ export class Camera {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: audio ? { echoCancellation: true, noiseSuppression: true } : false });
     } catch (e) {
-      if (audio) { // không có micro vẫn quay được hình
-        stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
-      } else if (e && e.name === 'OverconstrainedError') {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
-      } else throw e;
+      try {
+        if (audio) { // không có micro vẫn quay được hình
+          stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+        } else if (e && e.name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+        } else throw e;
+      } catch (e2) {
+        if (tok !== this._tok) return this; // lượt cũ (vd camera đang bị lượt sau giữ): đừng báo lỗi
+        throw e2;
+      }
     }
+    if (tok !== this._tok) { for (const t of stream.getTracks()) t.stop(); return this; }
     this.stream = stream;
     this.audioTrack = stream.getAudioTracks()[0] || null;
     const track = this.track;
@@ -61,6 +68,7 @@ export class Camera {
   }
 
   stop() {
+    this._tok = (this._tok || 0) + 1;
     if (this.stream) for (const t of this.stream.getTracks()) t.stop();
     this.stream = null;
     this.audioTrack = null;

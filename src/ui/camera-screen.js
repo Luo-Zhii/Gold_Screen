@@ -84,6 +84,7 @@ export class CameraScreen {
     } catch (e) {
       return this._camError(e);
     }
+    if (!this.cam.stream) return; // lượt xin camera này đã bị lượt sau / stop() thay
     this.stage.classList.toggle('mirror', this.cam.mirror);
     this.torch = false;
     this.startedAt = performance.now();
