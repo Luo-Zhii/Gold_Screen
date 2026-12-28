@@ -141,7 +141,8 @@ export class CameraScreen {
       else this._sideVotes = 0;
     }, { passive: true });
     window.addEventListener('resize', () => this._layout());
-    screen.orientation && screen.orientation.addEventListener && screen.orientation.addEventListener('change', () => setTimeout(() => this._layout(), 200));
+    const so = window.screen && window.screen.orientation; // `screen` ở file này là hàm của shell.js
+    so && so.addEventListener && so.addEventListener('change', () => setTimeout(() => this._layout(), 200));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { if (this.recording) this._stopRecording(); this.cam.stop(); this._stopLoop(); }
       else if (screen() === 'camera' && !this.cam.ready) this.start();
