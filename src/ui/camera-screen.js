@@ -6,6 +6,7 @@ import { Camera, cameraErrorKey } from '../camera/camera.js';
 import { sensors, needsPermission, requestPermission } from '../camera/sensors.js';
 import { captureNight, nightFrameCount } from '../camera/night.js';
 import { orientPhoto } from '../camera/orient.js';
+import { VoiceCommands, voiceSupported } from '../camera/voice.js';
 import { grab, exposure, sharpness, globalShift, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
 import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
@@ -58,7 +59,10 @@ export class CameraScreen {
     this.facesCrop = [];
     this.motionHist = [];
     this.portrait = new PortraitMode(this);
+    this.voice = new VoiceCommands((c) => this._voiceCmd(c));
+    this.smileSince = 0;
     this._bind();
+    this.applyOneHand();
   }
 
   // ------------------------------------------------------------ khởi động
@@ -76,9 +80,11 @@ export class CameraScreen {
     this.startedAt = performance.now();
     this._layout();
     this._loop();
+    this.applyVoice();
   }
 
   stop() {
+    this.voice.stop();
     this._stopLoop();
     if (this.recording) this._stopRecording(true);
     this.cam.stop();
@@ -127,12 +133,19 @@ export class CameraScreen {
     // chạm lấy nét
     this.stage.addEventListener('click', (e) => {
       const r = this.stage.getBoundingClientRect();
+      if (settings.oneHand && e.clientY > r.top + r.height * 0.6) { this._shutter(); return; } // một tay: chạm nửa dưới = chụp
       const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
       this.overlay.tapFocus(e.clientX - r.left, e.clientY - r.top);
       const vx = this.crop.x + (this.cam.mirror ? 1 - nx : nx) * this.crop.w, vy = this.crop.y + ny * this.crop.h;
       this.cam.focusAt(vx, vy);
       if (needsPermission()) requestPermission();
     });
+    $('#scr-camera').addEventListener('pointerdown', (e) => {
+      if (!settings.oneHand || e.pointerType === 'mouse') return;
+      const side = e.clientX > window.innerWidth * 0.5 ? 'right' : 'left';
+      if (side !== settings.handSide) { this._sideVotes = (this._sideVotes || 0) + 1; if (this._sideVotes >= 2) { settings.handSide = side; this._sideVotes = 0; this.applyOneHand(); } }
+      else this._sideVotes = 0;
+    }, { passive: true });
     window.addEventListener('resize', () => this._layout());
     screen.orientation && screen.orientation.addEventListener && screen.orientation.addEventListener('change', () => setTimeout(() => this._layout(), 200));
     document.addEventListener('visibilitychange', () => {
@@ -239,6 +252,24 @@ export class CameraScreen {
   _needFx() {
     return settings.liveBeauty !== 'off' || settings.liveTone !== 'natural' || this.bg.mode !== 'none' || settings.slim || this._nightOn();
   }
+  /** Một tay: nút chụp to, cụm nút dời về phía tay cầm (đoán từ các lần chạm gần nhất). */
+  applyOneHand() {
+    const sc = $('#scr-camera');
+    sc.classList.toggle('one-hand', !!settings.oneHand);
+    sc.classList.toggle('hand-left', !!settings.oneHand && settings.handSide === 'left');
+  }
+
+  applyVoice() {
+    if (settings.voiceCmd && voiceSupported() && this.cam.ready) this.voice.start(); else this.voice.stop();
+  }
+
+  _voiceCmd(c) {
+    if (screen() !== 'camera') return;
+    if (c === 'shoot') { if (this.mode === 'video') { if (!this.recording) this._startRecording(); } else this._capture(false); }
+    else if (c === 'record') { if (this.mode !== 'video') this.setMode('video').then(() => setTimeout(() => this._startRecording(), 600)); else if (!this.recording) this._startRecording(); }
+    else if (c === 'stop') { if (this.recording) this._stopRecording(); }
+  }
+
   _sensors() { return sensors.available ? { pitch: sensors.pitch, roll: sensors.roll, available: true } : { pitch: null, roll: null, available: false }; }
   _nightOn() { return this.night === 'on' || (this.night === 'auto' && this.A.exp && this.A.exp.low); }
 
@@ -408,6 +439,13 @@ export class CameraScreen {
     if (this.mode !== 'video' && settings.autoShot && ready && !this.busy && !this.countdown &&
         now - this.readySince > 700 && now - this.lastShot > 3500 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
       this._shutter(true);
+    }
+    // cười để chụp: bật trong Cài đặt, hoặc tự bật khi đang hẹn giờ / selfie nhóm
+    const smileOn = settings.smileShot || settings.timer > 0 || (this.cam.facing === 'user' && A.faces && A.faces.length >= 2);
+    if (this.mode !== 'video' && smileOn && !this.busy && !this.countdown && A.faces && A.faces.length) {
+      const all = A.faces.every((f) => (f.smile || 0) > 0.5 && Math.max(...(f.blink || [0, 0])) < 0.5);
+      if (all) { if (!this.smileSince) this.smileSince = now; else if (now - this.smileSince > 450 && now - this.lastShot > 3000) { this.smileSince = 0; this._capture(false); } }
+      else this.smileSince = 0;
     }
     // giơ tay để hẹn giờ (cổ tay cao hơn đầu ~0.8 s)
     if (this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) {

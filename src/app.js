@@ -4,7 +4,8 @@ import { t, getLang, setLang, applyI18n } from './i18n.js';
 import { settings, listItems } from './store.js';
 import { Vision } from './analysis/vision.js';
 import * as sensors from './camera/sensors.js';
-import { onScreen, go, openSheet, closeSheet, section, switchRow, chipRow, toast } from './ui/shell.js';
+import { voiceSupported } from './camera/voice.js';
+import { onScreen, go, screen, openSheet, closeSheet, section, switchRow, chipRow, toast } from './ui/shell.js';
 import { CameraScreen } from './ui/camera-screen.js';
 import { Editor } from './ui/editor.js';
 import { VideoScreen } from './ui/video-screen.js';
@@ -38,7 +39,21 @@ class App {
     document.documentElement.lang = getLang();
     this._lastThumb();
     if (!settings.onboarded) await this._onboard();
-    this.camera.start();
+    await this._applyLaunchMode();
+    if (screen() === 'camera') this.camera.start();
+  }
+
+  /** Lối tắt manifest: ?mode=selfie|night|video|portrait|edit (mở thẳng chế độ). */
+  async _applyLaunchMode() {
+    let m = null;
+    try { m = new URLSearchParams(location.search).get('mode'); } catch (_) { /* */ }
+    if (!m) return;
+    try { history.replaceState(history.state, '', location.pathname); } catch (_) { /* */ }
+    const cam = this.camera;
+    if (m === 'selfie') settings.facing = 'user';
+    else if (m === 'night') { cam.night = 'on'; settings.night = 'on'; cam._syncButtons(); }
+    else if (m === 'video' || m === 'portrait') { cam.mode = m; document.querySelectorAll('.mode-row .mode').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === m)); if (m === 'video' && cam.aspect === 'full') cam.aspect = '9:16'; cam._syncButtons(); }
+    else if (m === 'edit') go('gallery');
   }
 
   // ---------- điều hướng ----------
@@ -99,8 +114,20 @@ class App {
           switchRow(t('ui.grid_show'), settings.showGuide, (v) => { settings.showGuide = v; }),
           switchRow(t('ui.voice'), settings.voice, (v) => { settings.voice = v; }),
           switchRow(t('ui.haptics'), settings.haptics, (v) => { settings.haptics = v; }),
+          switchRow(t('ui.one_hand'), settings.oneHand, (v) => { settings.oneHand = v; this.camera.applyOneHand(); }),
+          switchRow(t('ui.smile_shot'), settings.smileShot, (v) => { settings.smileShot = v; }),
+          ...(voiceSupported() ? [switchRow(t('ui.voice_cmd'), settings.voiceCmd, (v) => { settings.voiceCmd = v; this.camera.applyVoice(); })] : []),
+        ),
+        section(t('ui.share_sec'),
+          switchRow(t('ui.keep_date'), settings.keepDate, (v) => { settings.keepDate = v; }),
+          switchRow(t('ui.watermark'), settings.watermark, (v) => { settings.watermark = v; wm.hidden = !v; }),
         ),
       );
+      const wmIn = el('input', { class: 'text-input', type: 'text', maxlength: '40', value: settings.watermarkText || '', placeholder: t('ui.watermark_ph'), 'aria-label': t('ui.watermark') });
+      wmIn.addEventListener('input', () => { settings.watermarkText = wmIn.value.slice(0, 40); });
+      const wm = el('div', { class: 'input-row' }, wmIn);
+      wm.hidden = !settings.watermark;
+      body.lastChild.append(wm);
       const extra = el('div', { class: 'chips-row' });
       if (sensors.needsPermission()) {
         const b = el('button', { class: 'chip' }, t('ui.motion_perm'));

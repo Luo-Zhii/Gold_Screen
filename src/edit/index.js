@@ -9,7 +9,7 @@ import { fitSize, freeCanvas, abortError, throwIfAborted, readRGBA, lumaOf } fro
 import { paintStrokes, composeMask, subjectCoefs, subjectBox, evalSubject, maskFrac } from './subject.js';
 
 export { TONES, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES, PORTRAIT_PRESETS, portraitPresetSwatch };
-export { liveSupported, createLiveRenderer } from './live.js';
+export { liveSupported, liveSupportsLook, createLiveRenderer } from './live.js';
 
 const imgMeans = new WeakMap();
 function imageMean(img) {

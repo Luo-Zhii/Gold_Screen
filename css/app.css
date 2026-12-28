@@ -165,6 +165,20 @@ input, select, textarea { font-size: 16px; }
 .cam-error p { max-width: 36ch; color: var(--muted); }
 .row { display: flex; gap: var(--s2); flex-wrap: wrap; justify-content: center; }
 
+/* chế độ một tay (dọc): nút chụp to, dồn về phía tay cầm; chạm nửa dưới khung = chụp */
+@media (orientation: portrait) {
+  .one-hand .shutter { width: 96px; height: 96px; }
+  .one-hand .shutter-core { width: 78px; height: 78px; }
+  .one-hand .shutter-row { grid-template-columns: auto auto 1fr; gap: var(--s4); }
+  .one-hand .shutter-row > * { order: 2; margin: 0; justify-self: start; }
+  .one-hand .shutter-row > .shutter-wrap { order: 3; justify-self: end; margin-right: var(--s2); }
+  .one-hand .shutter-row > :first-child { order: 1; margin-left: var(--s2); }
+  .one-hand.hand-left .shutter-row { grid-template-columns: 1fr auto auto; }
+  .one-hand.hand-left .shutter-row > .shutter-wrap { order: 0; justify-self: start; margin: 0 0 0 var(--s2); }
+  .one-hand.hand-left .shutter-row > :first-child { order: 3; margin: 0 var(--s2) 0 0; justify-self: end; }
+  .one-hand.hand-left .shutter-row > :last-child { order: 2; justify-self: end; }
+}
+
 /* điện thoại nằm ngang: điều khiển sang phải */
 @media (orientation: landscape) and (max-height: 600px) {
   .cam-bottom {
