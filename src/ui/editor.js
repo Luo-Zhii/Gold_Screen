@@ -9,7 +9,7 @@ import { prepareEdit } from '../edit/index.js';
 import { drawBackdrop } from '../deco/backgrounds.js';
 import { paletteFromImage } from '../deco/palette.js';
 import { suggestBackdrop } from '../deco/suggest.js';
-import { go, back, cardRow, tileGrid, section, slider, toast, busy } from './shell.js';
+import { go, back, cardRow, chipRow, tileGrid, section, slider, toast, busy } from './shell.js';
 import { toneItems, beautyItems, bgItems, backdropItems, portraitPresetItems } from './pickers.js';
 import { newDeco, hasDeco, renderDecorated, contentRect, StickerLayer, openDecorSheet, registerUserSticker } from './decor.js';
 
@@ -284,7 +284,7 @@ export class Editor {
     } else if (this.tab === 'portrait') {
       const items = [{ id: 'off', label: t('ui.none'), draw: (cv) => { const g = ctx2d(cv); g.fillStyle = '#2a2a35'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#777'; g.lineWidth = 6; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.width * 0.22, 0, 7); g.moveTo(cv.width * 0.34, cv.height * 0.66); g.lineTo(cv.width * 0.66, cv.height * 0.34); g.stroke(); } }, ...portraitPresetItems()];
       p.append(cardRow(items, this.o.portrait || 'off', (id) => { this.o.portrait = id === 'off' ? null : id; this._rerender(); }));
-      p.append(cardRow(beautyItems(), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); }, { size: 96 }));
+      p.append(section(t('ui.beauty'), chipRow(beautyItems().map((b) => ({ id: b.id, label: b.label })), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); })));
       this._tonePreviews(p, items.slice(1), 'portrait');
     } else if (this.tab === 'beauty') {
       p.append(cardRow(beautyItems(), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); }));

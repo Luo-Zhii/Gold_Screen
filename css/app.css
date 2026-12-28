@@ -94,6 +94,7 @@ input, select, textarea { font-size: 16px; }
   background: linear-gradient(rgba(0, 0, 0, 0.45), transparent);
 }
 .cam-top-mid { flex: 1; min-width: 0; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.cam-top-mid .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 .tip {
   position: absolute; z-index: 2; left: 50%; transform: translateX(-50%);
