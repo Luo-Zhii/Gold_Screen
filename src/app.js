@@ -4,7 +4,7 @@ import { t, getLang, setLang, applyI18n } from './i18n.js';
 import { settings, listItems } from './store.js';
 import { Vision } from './analysis/vision.js';
 import * as sensors from './camera/sensors.js';
-import { onScreen, go, screen, openSheet, closeSheet, section, switchRow, chipRow, toast } from './ui/shell.js';
+import { onScreen, go, openSheet, closeSheet, section, switchRow, chipRow, toast } from './ui/shell.js';
 import { CameraScreen } from './ui/camera-screen.js';
 import { Editor } from './ui/editor.js';
 import { VideoScreen } from './ui/video-screen.js';
@@ -30,10 +30,6 @@ class App {
     onScreen('leave:editor', () => this.editor._dispose());
 
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installEvt = e; });
-    document.addEventListener('visibilitychange', () => {
-      if (screen() !== 'camera') return;
-      if (document.hidden) this.camera.stop(); else this.camera.start();
-    });
     this.vision.ready.then(() => { if (!this.vision.available) toast(t('ui.no_models'), 3500); });
   }
 
