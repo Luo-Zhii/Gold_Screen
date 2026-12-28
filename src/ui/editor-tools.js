@@ -1,10 +1,11 @@
 // Màn sửa ảnh, kiểu tối giản: một hàng nút một chạm (Tông · Làm đẹp · Nền · Trang trí · Xoá vật · Cắt).
 // Chạm = áp phương án tự động tốt nhất; chạm lại = phương án kế tiếp / tắt. Giữ nút (≈0,5 s) = dải "Mức" ẩn.
 // Thêm hai luồng riêng mở thẳng từ camera: Ảnh thẻ (mặc định 3×4 nền trắng) và Ảnh sản phẩm (nền trắng).
-import { $, el, makeCanvas, ctx2d, drawToCanvas, freeCanvas, vibrate, blobToBitmap, shareOrDownload, stamp, toBlob, isAbort } from '../util.js';
+import { $, el, makeCanvas, ctx2d, drawToCanvas, freeCanvas, vibrate, blobToBitmap, shareOrDownload, stamp, toBlob, isAbort, centerCrop } from '../util.js';
 import { t } from '../i18n.js';
 import { settings } from '../store.js';
 import { autoCrop } from '../analysis/composition.js';
+import { ASPECT_VAL } from '../analysis/scene.js';
 import { TONES, PORTRAIT_PRESETS, BEAUTY_LEVELS } from '../edit/index.js';
 import { suggestDeco, suggestBackdrop } from '../deco/suggest.js';
 import { BACKDROPS } from '../deco/backgrounds.js';
@@ -279,8 +280,13 @@ export function installTools(Editor) {
     if (mode === 'orig') this.useCrop = false;
     else if (mode === 'auto') { this.crop = this.crop0 || this.crop; this.useCrop = !!this.crop.changed; }
     else {
-      const c = autoCrop(this.F, this.scene, this.S.width / this.S.height, { aspects: [mode] });
-      this.crop = { ...c, changed: true }; this.useCrop = true;
+      // autoCrop xét cả tỉ lệ gốc và có thể trả "không cắt" → lấy phương án đúng tỉ lệ đã chọn, không có thì cắt giữa
+      const ar = this.S.width / this.S.height, v = ASPECT_VAL[mode] || 1;
+      const want = ar >= 1 ? Math.max(v, 1 / v) : Math.min(v, 1 / v);
+      const c = autoCrop(this.F, this.scene, ar, { aspects: [mode] });
+      const hit = [c, ...(c.alternatives || [])].find((x) => x && x.rect && (x === c ? c.changed : true) && Math.abs(x.aspect - want) < 0.01);
+      const rect = hit ? hit.rect : centerCrop(this.S.width, this.S.height, want);
+      this.crop = { ...c, rect, aspect: want, changed: true }; this.useCrop = true;
     }
     busy('#ed-busy', true);
     try { await this._buildSession(); await this._render(); } catch (e) { if (!isAbort(e)) console.warn(e); }
