@@ -14,6 +14,7 @@ Mọi xử lý chạy trên máy, không gửi ảnh đi đâu. Không cần npm
 | Tự chỉnh | Cân trắng, phơi sáng, cứu vùng cháy, nâng bóng tối, khử mù, độ rực, làm nét, mịn da, mờ mụn, sáng/đều màu da, sáng mắt, trắng răng, giảm bóng dầu. 5 tông: Tự nhiên / Trong trẻo / Ấm / Phim / Đen trắng. Giữ ảnh để xem gốc |
 | Tự cắt | Sửa nghiêng theo cảm biến hoặc đường chân trời, tự cắt theo bố cục, nút "Giữ gốc" |
 | Dáng mẫu | 54 dáng nam/nữ/đôi/nhóm/selfie vẽ bằng điểm khớp (không dùng ảnh có bản quyền), hình bóng mờ trên khung, % khớp + một gợi ý, tự chụp khi khớp, đọc to, chữ to khi selfie/hẹn giờ |
+| Chân dung chuyên nghiệp | Chế độ riêng: tự chọn kiểu khung (Headshot / Bán thân / 3/4 người / Toàn thân / Môi trường) theo khoảng cách, mỗi kiểu có luật mắt 1/3, khoảng trên đầu, điểm cắt an toàn, chừa chỗ theo hướng mặt. Hướng dẫn góc mặt/vai/cằm, tầm máy, cảnh báo méo ống kính khi quá gần (gợi ý zoom nếu máy cho), tay bị cắt. Đọc ánh sáng trên mặt (Rembrandt, loop, butterfly, split, broad/short, phẳng, ngược sáng, có catchlight không, nắng gắt). Chỉ tự chụp khi mắt mở. Nhóm: chụp chùm, chọn khung mọi người mở mắt hoặc ghép mặt đẹp nhất (có độ tin cậy). Hậu kỳ: relight ảo, đèn viền, catchlight, giảm bóng dưới mắt, màu da theo skin line, mịn da giữ lỗ chân lông, mắt/răng, vignette, mờ nền kiểu 85mm f/1.8; 6 preset: Tự nhiên, Studio, Ấm điện ảnh, Hàn Quốc trong trẻo, Đen trắng cổ điển, LinkedIn |
 | Video | MediaRecorder (ưu tiên mp4, sau đó webm), khung 9:16 / 16:9 / 1:1, điểm ổn định, cảnh báo lia nhanh, 8 kịch bản cảnh quay có đếm ngược + mũi tên + lời đọc rồi tự ghép thành một clip, hậu kỳ tông/làm đẹp/xoá phông, tự cắt đầu đuôi rung, chống rung nhẹ |
 | Làm đẹp trực tiếp | WebGL trên khung ngắm và khi quay: Tắt / Tự nhiên / Vừa / Rõ, "Thon mặt nhẹ", tự giảm chất lượng khi tụt khung hình |
 | Trang trí | Sticker AR bám mặt, sticker kéo/chụm/xoay/giữ để xoá, sticker chữ, 26 khung ảnh vẽ bằng code (tự theo tỉ lệ, lấy màu từ ảnh), nút "Gợi ý", in vào ảnh và video |
@@ -57,12 +58,13 @@ src/analysis/           vision-worker.js (MediaPipe trong Web Worker), frame.js 
 src/camera/             camera.js (getUserMedia, takePhoto, chùm, lấy nét, đèn), sensors.js (thăng bằng, rung, lia), night.js (chồng khung)
 src/edit/               chỉnh ảnh tự động (WebGL2, có đường CPU dự phòng), làm đẹp, xoá phông, renderer trực tiếp
 src/pose/match.js       so dáng người với dáng mẫu
+src/portrait/           chân dung: kiểu khung + điểm cắt, hướng dẫn góc mặt/thân, ánh sáng trên mặt, biểu cảm, ghép mặt nhóm
 src/data/poses.js       54 dáng mẫu
 src/deco/               sticker, khung ảnh, phông nền, bảng màu, gợi ý trang trí
 src/collage/            bố cục + engine ghép ảnh
 src/video/              ghi hình, kịch bản, chống rung, xuất lại, ghép clip
 src/ui/                 các màn: camera, sửa ảnh, video, ghép ảnh, thư viện; sheet, thẻ chọn, lớp sticker
-docs/                   composition-rules.md (luật bố cục + nguồn), pose-sources.md, credits.md
+docs/                   composition-rules.md (luật bố cục + nguồn), portrait-rules.md, pose-sources.md, credits.md
 vendor/                 MediaPipe Tasks Vision 1.5.0 + 4 mô hình (Apache-2.0), xem vendor/README
 tools/                  fetch-vendor.sh (tải lại vendor), make-icons.py
 ```
@@ -81,6 +83,12 @@ tools/                  fetch-vendor.sh (tải lại vendor), make-icons.py
 **Chrome Android**
 - Có `takePhoto` độ phân giải cao, lấy nét chạm, đèn pin, bù phơi sáng (tuỳ máy). Một số máy trả ảnh xoay sai chiều; app đọc EXIF nhưng không đảm bảo mọi hãng.
 - Máy cũ không có WebGL2 hoặc WebAssembly SIMD thì tự chuyển sang chế độ cơ bản: không có điểm mặt/dáng/tách nền, chỉ chấm theo độ nổi, đường chân trời, ánh sáng.
+
+**Chân dung**
+- Chất preset chân dung chỉ áp lên ảnh sau khi chụp; khung ngắm vẫn hiện làm đẹp/tông thường (renderer trực tiếp chưa có relight).
+- Hướng sáng ước lượng từ độ sáng các vùng trên mặt nên dễ sai khi da/trang điểm không đều hoặc ánh sáng màu. Relight là giả lập từ điểm mặt + mask, không phải dựng 3D thật.
+- Ghép mặt nhóm chỉ làm khi căn khớp tốt; người cử động mạnh giữa các khung thì giữ nguyên khung gốc. Chưa có tẩy tóc tơ bay lạc (mask quá thô).
+- Gợi ý zoom chỉ hiện khi camera báo có zoom ≥2× (Chrome Android phần lớn có; iOS tuỳ bản).
 
 **Video**
 - **Xuất lại video có hiệu ứng chạy theo thời gian thực:** clip 30 giây mất khoảng 30 giây hoặc hơn, vì trình duyệt phải phát lại và ghi lại từng khung. Không có encode nhanh hơn thời gian thực khi không dùng WebCodecs (chưa làm).
