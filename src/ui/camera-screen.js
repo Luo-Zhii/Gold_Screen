@@ -381,6 +381,7 @@ export class CameraScreen {
   }
 
   setPose(p) {
+    this._autoArmed = true; // dáng mới ⇒ được tự chụp lại
     if (p) p = this._fitPose(p);
     this.pose = p;
     this.poseRes = null;
@@ -663,14 +664,20 @@ export class CameraScreen {
     const poseOk = !this.pose || (this.poseRes && this.poseRes.score >= 78);
     // đúng dáng mẫu ⇒ đủ (không bắt thêm điểm bố cục); không theo dáng ⇒ bố cục đạt chuẩn
     const ready = (this.pose ? poseOk : res.score >= thr) && !blocking && shake < 0.35 && (!pg || pg.gate);
-    if (ready) { if (!this.readySince) { this.readySince = now; if (settings.haptics) vibrate(25); } }
-    else this.readySince = 0;
+    if (ready) { if (!this.readySince) { this.readySince = now; if (settings.haptics) vibrate(25); } this._notReadySince = 0; }
+    else {
+      this.readySince = 0;
+      // tự chụp xong thì khoá; chỉ mở lại khi đã rời trạng thái "đạt" ≥ 2 s (đổi dáng / di chuyển) — không chụp liên tục
+      this._notReadySince = this._notReadySince || now;
+      if (!this._autoArmed && now - this._notReadySince > 2000) this._autoArmed = true;
+    }
     this.ready = ready;
     this._ui(res, tip, ready);
     // tự chụp
-    if (this.mode !== 'video' && settings.autoShot && ready && !this.busy && !this.countdown && this.extra !== 'helper' &&
-        now - this.readySince > 700 && now - this.lastShot > 3500 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
-      this._shutter(true);
+    if (this.mode !== 'video' && settings.autoShot && ready && this._autoArmed !== false && !this.busy && !this.countdown && this.extra !== 'helper' &&
+        now - this.readySince > 700 && now - this.lastShot > 6000 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
+      this._autoArmed = false;
+      this._shutter(true).then(() => toast(t('ui.auto_done')));
     }
     // cười để chụp: bật trong Cài đặt, hoặc tự bật khi đang hẹn giờ / selfie nhóm
     if (this._smileOn() && !this.busy && !this.countdown && A.faces && A.faces.length) {

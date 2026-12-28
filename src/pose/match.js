@@ -135,9 +135,15 @@ function poseTip(best, offset, mirror = false) {
 function poseTipRaw(best, offset) {
   if (best.missing > 0) return { key: 'p.into_ghost' };
   if (offset) {
-    if (offset.scale < 0.72) return { key: 'p.closer_ghost' };
-    if (offset.scale > 1.35) return { key: 'p.farther_ghost' };
-    if (Math.hypot(offset.dx, offset.dy) > 0.12) return { key: 'p.into_ghost' };
+    // không bắt to đúng bằng hình mẫu (mẫu toàn thân người nhỏ ⇒ đứng xa mấy cũng "lùi xa máy"):
+    // chỉ bảo lùi khi mẫu thấy chân/đầu mà người thật bị cắt mất, hoặc to gấp đôi; lại gần khi nhỏ hơn nửa
+    const { live, tpl } = best.pairs[0];
+    const inF = (q) => q && q.y > 0.02 && q.y < 0.98;
+    const tplFeet = inF(tpl[27]) || inF(tpl[28]), liveFeet = inF(live[27]) || inF(live[28]);
+    const headCut = live[0] ? live[0].y < 0.03 : !!(tpl[0] && inF(tpl[0]));
+    if ((tplFeet && !liveFeet) || headCut || offset.scale > 2) return { key: 'p.farther_ghost' };
+    if (offset.scale < 0.5) return { key: 'p.closer_ghost' };
+    if (Math.hypot(offset.dx, offset.dy) > 0.2) return { key: 'p.into_ghost' };
   }
   // đoạn lệch nhiều nhất trong mọi cặp
   let worst = null;
