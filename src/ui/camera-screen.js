@@ -5,6 +5,7 @@ import { settings } from '../store.js';
 import { Camera, cameraErrorKey } from '../camera/camera.js';
 import { sensors, needsPermission, requestPermission } from '../camera/sensors.js';
 import { captureNight, nightFrameCount } from '../camera/night.js';
+import { orientPhoto } from '../camera/orient.js';
 import { grab, exposure, sharpness, globalShift, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
 import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
@@ -520,9 +521,15 @@ export class CameraScreen {
       }
       if (!source) {
         this._flash();
+        // khung video lúc bấm = chuẩn chiều ảnh (takePhoto Chrome Android có thể trả ảnh theo hướng cảm biến)
+        const { w: vw0, h: vh0 } = this.cam.size;
+        const k0 = 192 / Math.max(vw0, vh0, 1);
+        const ref = makeCanvas(Math.max(2, Math.round(vw0 * k0)), Math.max(2, Math.round(vh0 * k0)));
+        try { ctx2d(ref).drawImage(this.video, 0, 0, ref.width, ref.height); } catch (_) { /* */ }
         const blob = await this.cam.takePhoto();
         if (blob) {
-          try { source = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch (_) { source = await createImageBitmap(blob); }
+          try { const o = await orientPhoto(blob, ref); source = o.source; if (o.turned) console.info('takePhoto xoay', o.turned, o.how, 'exif', o.exif); }
+          catch (_) { source = null; }
         }
       }
       if (!source) {
