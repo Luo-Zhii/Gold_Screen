@@ -8,7 +8,7 @@ self.module = { exports: self.exports };
 let MP = null;
 let loadErr = null;
 try {
-  importScripts('../../vendor/mediapipe/vision_bundle.cjs');
+  importScripts('../../vendor/mediapipe/vision_bundle.cjs.js'); // đuôi .js: importScripts chỉ nhận MIME JavaScript
   MP = self.module.exports && self.module.exports.FaceLandmarker ? self.module.exports : self.exports;
 } catch (e) { loadErr = String(e && e.message || e); }
 

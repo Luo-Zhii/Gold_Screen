@@ -17,7 +17,8 @@ get() { # url đích
   mv "$out.part" "$out"
 }
 
-get "$NPM/vision_bundle.cjs"                vendor/mediapipe/vision_bundle.cjs
+# .cjs lưu đuôi .js: importScripts chỉ nhận MIME JavaScript (máy chủ tĩnh trả .cjs là octet-stream / application/node)
+get "$NPM/vision_bundle.cjs"                vendor/mediapipe/vision_bundle.cjs.js
 get "$NPM/vision_bundle.mjs"                vendor/mediapipe/vision_bundle.mjs
 get "$NPM/vision.d.ts"                      vendor/mediapipe/vision.d.ts
 get "$NPM/package.json"                     vendor/mediapipe/package.json

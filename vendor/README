@@ -3,7 +3,8 @@ Thư viện bên thứ ba đóng gói sẵn (không cần mạng khi chạy)
 
 mediapipe/   @mediapipe/tasks-vision 1.5.0 — Google, Apache License 2.0 (xem mediapipe/LICENSE)
              nguồn: https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/
-             vision_bundle.cjs được nạp trong Web Worker cổ điển (src/analysis/vision-worker.js).
+             vision_bundle.cjs (lưu là vision_bundle.cjs.js để máy chủ tĩnh trả MIME JavaScript) được nạp
+             trong Web Worker cổ điển (src/analysis/vision-worker.js).
              wasm/vision_wasm_internal.{js,wasm}: bản SIMD (1.5.0 không còn bản nosimd —
              máy/trình duyệt không có WebAssembly SIMD sẽ chạy chế độ phân tích cơ bản).
 
