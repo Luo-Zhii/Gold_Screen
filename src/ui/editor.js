@@ -108,14 +108,19 @@ export class Editor {
     const A = await this._analyze(base, true);
     // góc sửa nghiêng: ưu tiên cảm biến lúc chụp, sau đó đường chân trời / đường đứng trong ảnh
     let deg = 0;
+    // Dấu: sensors.roll > 0 = máy xoay theo chiều kim đồng hồ ⇒ cảnh trong ảnh lệch NGƯỢC chiều kim ⇒ xoay ảnh
+    // +roll (canvas rotate dương = theo chiều kim đồng hồ). Ảnh selfie đã lật gương ⇒ chiều lệch đảo ⇒ −roll.
+    // horizon.tilt > 0 = chân trời dốc xuống bên phải (cảnh bị xoay theo chiều kim) ⇒ xoay −tilt.
     if (snap.roll != null && Math.abs(snap.pitch || 0) < 55) {
       if (Math.abs(snap.roll) > 0.7 && Math.abs(snap.roll) <= 8) deg = snap.mirror ? -snap.roll : snap.roll;
     } else if (A.lines && A.lines.horizon && A.lines.horizon.strength > 0.8) {
       const a = A.lines.horizon.tilt;
       if (Math.abs(a) > 0.7 && Math.abs(a) <= 8) deg = -a;
     } else if (A.lines && A.lines.tiltVert != null && A.lines.verticals.length >= 3) {
+      // tiltVert cùng dấu với horizon.tilt (frame.js: > 0 = nội dung bị xoay theo chiều kim đồng hồ),
+      // nên cũng xoay ngược lại: deg = −a (composition.js dùng tilt = −tiltVert, khớp).
       const a = A.lines.tiltVert;
-      if (Math.abs(a) > 0.7 && Math.abs(a) <= 6) deg = a;
+      if (Math.abs(a) > 0.7 && Math.abs(a) <= 6) deg = -a;
     }
     this.deg = Math.round(deg * 10) / 10;
     if (this.deg) {

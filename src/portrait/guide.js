@@ -59,10 +59,11 @@ export function portraitGuide(o = {}) {
     }
   }
 
-  // cằm: pitch < 0 = ngửa cằm lên (ma trận FaceLandmarker, xem docs/portrait-rules.md)
+  // cằm — quy ước góc mặt ở analysis/vision-worker.js (anglesFromMatrix, có nguồn):
+  // pitch > 0 = ngửa cằm/nhìn lên (so với trục máy), pitch < 0 = cúi.
   if (Number.isFinite(face.pitch)) {
-    if (face.pitch < -12) { add('pt.chin_down', 30); posture += 15; }
-    else if (face.pitch > 14) { add('pt.chin_forward', 25); posture += 12; }
+    if (face.pitch > 12) { add('pt.chin_down', 30); posture += 15; }          // ngửa quá → "Hạ cằm nhẹ"
+    else if (face.pitch < -14) { add('pt.chin_forward', 25); posture += 12; } // cúi quá → dễ nọng cằm
   }
 
   // vai chéo 45°

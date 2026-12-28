@@ -153,6 +153,10 @@ export class Overlay {
       g.restore();
     };
     const off = s * (1.2 + t * 0.8);
+    // dir tính trong ảnh CHƯA lật; camera trước hiển thị lật gương ⇒ trái/phải trên màn hình đảo lại.
+    // Xoay (rotL/rotR, ccw/cw) là chiều xoay máy thật — không phụ thuộc lật gương.
+    if (dir === 'ccw') dir = 'rotL'; else if (dir === 'cw') dir = 'rotR';
+    if (mirror && (dir === 'left' || dir === 'right')) dir = dir === 'left' ? 'right' : 'left';
     if (dir === 'left') chev(Math.PI, off);
     else if (dir === 'right') chev(0, off);
     else if (dir === 'up') chev(-Math.PI / 2, off);

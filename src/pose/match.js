@@ -63,6 +63,7 @@ function scorePair(live, tpl) {
   let lean = 0, turn = 0;
   if (fl && ft && fl.hp && ft.hp) {
     lean = (ang(fl.hp, fl.sh) - ang(ft.hp, ft.sh)) * 180 / Math.PI;
+    lean = ((lean + 540) % 360) - 180; // thân dựng đứng ≈ ±180° nên phải gói về [−180, 180]
     const v = Math.max(0, 1 - Math.abs(lean) / 35);
     s += v * 1.0; w += 1.0;
   }
@@ -108,10 +109,30 @@ export function matchPose(poses, tpl, mirror = false, preferFlip = null) {
     const cl = fl.hp ? mid(fl.sh, fl.hp) : fl.sh, ct = ft.hp ? mid(ft.sh, ft.hp) : ft.sh;
     offset = { dx: cl.x - ct.x, dy: cl.y - ct.y, scale: fl.torso / ft.torso };
   }
-  return { score: Math.round(best.score), flip: best.flip, tip: poseTip(best, offset), offset, missing: best.missing };
+  return { score: Math.round(best.score), flip: best.flip, tip: poseTip(best, offset, mirror), offset, missing: best.missing };
 }
 
-function poseTip(best, offset) {
+/*
+ * TRÁI/PHẢI trong gợi ý = bên của CHÍNH người được chụp (giải phẫu).
+ * - Mẫu (data/poses.js) vẽ theo góc nhìn của máy: vai trái (11) nằm bên PHẢI ảnh.
+ * - Camera sau: pose sống cũng theo góc nhìn máy, nhãn 11 = tay trái thật ⇒ giữ nguyên.
+ * - Camera trước (lật gương): livePerson lật x và đổi nhãn để khớp hình trên màn hình như soi gương; khi đó
+ *   nhánh "L" sau đổi nhãn là tay PHẢI thật của người cầm máy, mà họ thấy nó ở cùng phía màn hình như trong
+ *   gương ⇒ phải đảo chữ trái/phải trước khi nói (kể cả nghiêng người).
+ */
+function poseTip(best, offset, mirror = false) {
+  const t = poseTipRaw(best, offset);
+  if (!t || !mirror) return t;
+  const sw = { l: 'r', r: 'l' };
+  let key = t.key;
+  let m;
+  if ((m = key.match(/^(p\.(?:raise|lower|step|close))_([lr])$/))) key = m[1] + '_' + sw[m[2]];
+  else if ((m = key.match(/^(p\.(?:bend|open|straight))_([lr])([ek])$/))) key = m[1] + '_' + sw[m[2]] + m[3];
+  else if ((m = key.match(/^(p\.(?:lean|head))_([lr])$/))) key = m[1] + '_' + sw[m[2]];
+  return { ...t, key };
+}
+
+function poseTipRaw(best, offset) {
   if (best.missing > 0) return { key: 'p.into_ghost' };
   if (offset) {
     if (offset.scale < 0.72) return { key: 'p.closer_ghost' };

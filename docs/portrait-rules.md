@@ -159,9 +159,10 @@ Không có lưới điểm thì lấy điểm theo tỉ lệ trên box mặt.
 ## 5. Tư thế, góc máy, khoảng cách (`guide.js`)
 
 - **Cằm**:
-  - `face.pitch` lấy từ ma trận FaceLandmarker (`atan2(r21, r22)` trong `vision-worker.js`).
-  - Theo hệ toạ độ OpenGL của MediaPipe (y lên, z về phía máy), ngửa cằm làm trục "lên" của mặt quay ra xa máy. Vì vậy pitch < 0 = ngửa cằm. **Đây là suy luận, chưa đo thực tế.** Nếu thấy ngược thì đảo dấu ở `guide.js`.
-  - pitch < −12° thì báo `pt.chin_down`; pitch > 14° (cúi, dễ nọng) thì báo `pt.chin_forward` (nguồn 18).
+  - `face.pitch` lấy từ ma trận FaceLandmarker bằng vector, không dùng góc Euler (`anglesFromMatrix` trong `src/analysis/vision-worker.js`). Hướng mũi f = R·(0,0,1), pitch = asin(f.y).
+  - Hệ toạ độ theo MediaPipe Face Transform: phải tay, máy ở gốc và nhìn về −Z, nên Y hướng lên và mặt nhìn thẳng có R ≈ I. Từ đó: **pitch > 0 = ngửa cằm**, yaw > 0 = mặt quay về phía phải ảnh, roll > 0 = đỉnh đầu lệch sang phải ảnh.
+  - Thứ tự lưu ma trận (theo cột hay theo hàng) được tự nhận dạng qua vị trí phần dời (tz). Không có ma trận thì tính từ landmark (z nhỏ = gần máy).
+  - pitch > 12° thì báo `pt.chin_down`; pitch < −14° (cúi, dễ nọng) thì báo `pt.chin_forward` (nguồn 18).
 - **Vai**: góc = atan2(|Δz|, |Δx|) giữa hai vai (pose 11, 12). Dưới 15° là đứng thẳng mặt máy, khi đó báo `pt.shoulders_45`. Không áp dụng cho ảnh thẻ (`purpose: 'id'`).
 - **Xoay mặt 3/4 về phía sáng**: báo khi mặt nhìn thẳng (|turn| < 0,15) mà sáng lệch bên (|dir.x| > 0,15), hoặc khi mặt đang quay ngược phía nguồn sáng (broad).
 - **Góc máy**:

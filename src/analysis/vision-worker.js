@@ -71,7 +71,61 @@ async function get(name, mode) {
   }
 }
 
-function faceOut(r) {
+/*
+ * GÓC MẶT — quy ước dùng trong toàn app (ảnh camera CHƯA lật gương):
+ *   pitch > 0 : ngửa cằm / nhìn lên      pitch < 0 : cúi / nhìn xuống
+ *   yaw   > 0 : mặt quay về phía PHẢI ẢNH (cùng dấu với `turn` ở vision.js)
+ *   roll  > 0 : đỉnh đầu nghiêng về phía phải ảnh (theo chiều kim đồng hồ trên ảnh)
+ *
+ * Nguồn:
+ * - MediaPipe Face Transform (developers.googleblog.com/2020/09/mediapipe-3d-face-transform.html):
+ *   "Metric 3D space … right-handed orthonormal … virtual perspective camera located at the space origin
+ *   and pointed in the negative direction of the Z-axis" ⇒ X sang phải ảnh, Y lên trên, Z hướng về máy.
+ * - face_geometry.proto: pose_transform_matrix biến mô hình mặt chuẩn → mặt thật (scale đều + xoay + dời),
+ *   "the last row is guaranteed to be [0 0 0 1]". Mặt nhìn thẳng ≈ ma trận xoay đơn vị ⇒ mặt chuẩn nhìn theo +Z
+ *   (về phía máy), trục lên theo +Y.
+ * - matrix_data.proto: layout mặc định COLUMN_MAJOR — nhưng không chắc bản JS giữ nguyên, nên tự nhận dạng:
+ *   phần dời (tz ≈ −30…−80 cm) nằm ở d[12..14] (cột) hay d[3,7,11] (hàng).
+ * Vì vậy không dùng góc Euler (dễ nhầm thứ tự trục) mà đọc thẳng 2 vector:
+ *   f = R·(0,0,1) hướng mũi;  u = R·(0,1,0) hướng đỉnh đầu (đều trong hệ máy).
+ */
+function anglesFromMatrix(d) {
+  const colMajor = Math.abs(d[14]) + Math.abs(d[12]) + Math.abs(d[13]) >= Math.abs(d[11]) + Math.abs(d[3]) + Math.abs(d[7]);
+  const R = (i, j) => (colMajor ? d[j * 4 + i] : d[i * 4 + j]);
+  let fx = R(0, 2), fy = R(1, 2), fz = R(2, 2);
+  let ux = R(0, 1), uy = R(1, 1);
+  const fn = Math.hypot(fx, fy, fz) || 1, un = Math.hypot(ux, uy) || 1; // bỏ scale đều
+  fx /= fn; fy /= fn; fz /= fn; ux /= un; uy /= un;
+  if (!Number.isFinite(fx + fy + fz + ux + uy)) return null;
+  const deg = 180 / Math.PI;
+  return {
+    pitch: Math.asin(Math.max(-1, Math.min(1, fy))) * deg, // Y lên: mũi chếch lên = ngửa
+    yaw: Math.atan2(fx, fz) * deg,                          // X phải ảnh
+    roll: Math.atan2(ux, uy) * deg,                         // đỉnh đầu lệch sang phải ảnh
+  };
+}
+
+/*
+ * Dự phòng khi không có ma trận: từ landmark (tài liệu Face Landmarker: x,y chuẩn hoá theo rộng/cao ảnh,
+ * y hướng XUỐNG; z = độ sâu, "the smaller the value the closer the landmark is to the camera",
+ * cùng thang với x). aspect = rộng/cao ảnh để đổi y sang thang của x.
+ */
+function anglesFromLandmarks(L, aspect) {
+  const P = (k) => L[k];
+  if (!P(10) || !P(152) || !P(234) || !P(454)) return { yaw: 0, pitch: 0, roll: 0 };
+  const deg = 180 / Math.PI, ky = 1 / (aspect || 1);
+  // trục lên của mặt: cằm(152) → trán(10)
+  const ux = P(10).x - P(152).x, uy = (P(10).y - P(152).y) * ky, uz = P(10).z - P(152).z;
+  // trục ngang: má phải-ảnh(454) − má trái-ảnh(234)
+  const rx = P(454).x - P(234).x, rz = P(454).z - P(234).z;
+  return {
+    pitch: Math.atan2(uz, Math.hypot(ux, uy)) * deg,  // ngửa: trán lùi xa (z tăng) so với cằm
+    yaw: Math.atan2(rz, rx) * deg,                    // quay phải ảnh: má 454 lùi xa hơn má 234
+    roll: Math.atan2(ux, -uy) * deg,                  // y ảnh hướng xuống ⇒ "lên" là −uy
+  };
+}
+
+function faceOut(r, aspect = 1) {
   const out = [];
   const n = r.faceLandmarks ? r.faceLandmarks.length : 0;
   for (let i = 0; i < n; i++) {
@@ -86,15 +140,9 @@ function faceOut(r) {
     const bs = {};
     const cats = r.faceBlendshapes && r.faceBlendshapes[i] && r.faceBlendshapes[i].categories;
     if (cats) for (const c of cats) if (/eyeBlink|mouthSmile|jawOpen/.test(c.categoryName)) bs[c.categoryName] = c.score;
-    let yaw = 0, pitch = 0, roll = 0;
     const m = r.facialTransformationMatrixes && r.facialTransformationMatrixes[i];
-    if (m && m.data && m.data.length >= 16) {
-      const d = m.data; // column-major 4x4
-      const r00 = d[0], r10 = d[1], r20 = d[2], r21 = d[6], r22 = d[10];
-      yaw = Math.atan2(-r20, Math.hypot(r21, r22)) * 180 / Math.PI;
-      pitch = Math.atan2(r21, r22) * 180 / Math.PI;
-      roll = Math.atan2(r10, r00) * 180 / Math.PI;
-    }
+    const ang = (m && m.data && m.data.length >= 16 ? anglesFromMatrix(m.data) : null) || anglesFromLandmarks(L, aspect);
+    const { yaw, pitch, roll } = ang;
     out.push({ lm: arr, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, blink: [bs.eyeBlinkLeft || 0, bs.eyeBlinkRight || 0], smile: ((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) / 2, yaw, pitch, roll });
   }
   return out;
@@ -138,7 +186,7 @@ async function run(msg) {
   const w = bitmap.width, h = bitmap.height;
   const call = (inst, fnImg, fnVid) => (still ? inst[fnImg](bitmap) : inst[fnVid](bitmap, nextTs()));
   try {
-    if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo')); }
+    if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo'), w / h); }
     if (want.pose) { const p = await get('pose', mode); if (p) res.poses = poseOut(call(p, 'detect', 'detectForVideo')); }
     if (want.object) { const o = await get('object', mode); if (o) res.objects = objOut(call(o, 'detect', 'detectForVideo'), w, h); }
     if (want.seg) { const s = await get('seg', mode); if (s) res.seg = segOut(call(s, 'segment', 'segmentForVideo')); }
