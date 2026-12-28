@@ -563,3 +563,58 @@ export function drawConfetti(ctx, x0, y0, w, h, n, seed, colors, sz, t = 0) {
     ctx.restore();
   }
 }
+
+// Butterfly centred at (x, y), wingspan ≈ 1.2·s. flap 0..1 folds the wings (1 = fully open).
+export function drawButterfly(ctx, x, y, s, rot = 0, c0 = '#CE93D8', c1 = '#7B1FA2', flap = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const k = 0.25 + 0.75 * flap;
+  for (const sg of [-1, 1]) {
+    ctx.save();
+    ctx.scale(sg * k, 1);
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.05);
+    ctx.bezierCurveTo(s * 0.15, -s * 0.55, s * 0.62, -s * 0.6, s * 0.55, -s * 0.18);
+    ctx.bezierCurveTo(s * 0.52, 0, s * 0.2, s * 0.02, 0, 0);
+    ctx.bezierCurveTo(s * 0.32, s * 0.05, s * 0.45, s * 0.38, s * 0.25, s * 0.42);
+    ctx.bezierCurveTo(s * 0.1, s * 0.45, s * 0.03, s * 0.2, 0, s * 0.05);
+    ctx.closePath();
+    ctx.fillStyle = rad(ctx, s * 0.05, 0, s * 0.02, s * 0.62, ['#FFFFFF', c0, c1]);
+    ctx.fill();
+    ctx.strokeStyle = c1;
+    ctx.lineWidth = s * 0.03;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (const [dx, dy, r] of [[0.42, -0.34, 0.06], [0.5, -0.22, 0.035], [0.27, 0.3, 0.04]]) {
+      ctx.beginPath();
+      ctx.arc(dx * s, dy * s, r * s, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.beginPath();
+  ctx.ellipse(0, s * 0.04, s * 0.045, s * 0.24, 0, 0, TAU);
+  ctx.fillStyle = '#4A2C2A';
+  ctx.fill();
+  ctx.strokeStyle = '#4A2C2A';
+  ctx.lineWidth = s * 0.02;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const sg of [-1, 1]) {
+    ctx.moveTo(0, -s * 0.18);
+    ctx.quadraticCurveTo(sg * s * 0.05, -s * 0.36, sg * s * 0.15, -s * 0.42);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#4A2C2A';
+  for (const sg of [-1, 1]) { ctx.beginPath(); ctx.arc(sg * s * 0.15, -s * 0.42, s * 0.03, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+
+// Teardrop with its round end centred at (x, y), radius r, tip pointing up.
+export function tearPath(ctx, x, y, r) {
+  ctx.moveTo(x, y - r * 1.7);
+  ctx.arc(x, y, r, -0.5, Math.PI + 0.5);
+  ctx.closePath();
+}
