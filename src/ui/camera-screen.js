@@ -17,6 +17,7 @@ import { Overlay } from './overlay.js';
 import { openSheet, closeSheet, cardRow, tileGrid, section, chipRow, slider, toast, go, screen } from './shell.js';
 import { toneItems, beautyItems, bgItems, backdropItems, openPoseSheet, poseById } from './pickers.js';
 import { newDeco, hasDeco, renderDecorated, openDecorSheet } from './decor.js';
+import { PortraitMode } from './portrait-mode.js';
 
 const ASPECTS = ['full', '3:4', '4:5', '1:1', '9:16', '16:9'];
 
@@ -55,6 +56,7 @@ export class CameraScreen {
     this.faceFull = [];
     this.facesCrop = [];
     this.motionHist = [];
+    this.portrait = new PortraitMode(this);
     this._bind();
   }
 
@@ -64,7 +66,7 @@ export class CameraScreen {
     $('#cam-error').hidden = true;
     if (!Camera.supported()) return this._camError(new Error('no getUserMedia'));
     try {
-      await this.cam.start({ facing: settings.facing || 'environment', purpose: this.mode, audio: this.mode === 'video' });
+      await this.cam.start({ facing: settings.facing || 'environment', purpose: this.mode === 'video' ? 'video' : 'photo', audio: this.mode === 'video' });
     } catch (e) {
       return this._camError(e);
     }
@@ -118,6 +120,9 @@ export class CameraScreen {
     $('#q-bg').addEventListener('click', () => this._bgSheet());
     $('#q-deco').addEventListener('click', () => this._decoSheet());
     $('#q-script').addEventListener('click', () => this._scriptSheet());
+    $('#q-shot').addEventListener('click', () => this.portrait.shotSheet());
+    $('#q-look').addEventListener('click', () => this.portrait.presetSheet());
+    $('#btn-zoom').addEventListener('click', (e) => { e.stopPropagation(); this.portrait.applyZoom(); });
     // chạm lấy nét
     this.stage.addEventListener('click', (e) => {
       const r = this.stage.getBoundingClientRect();
@@ -148,6 +153,10 @@ export class CameraScreen {
     $('#q-script').classList.toggle('is-set', !!this.script);
     $('#q-script').hidden = this.mode !== 'video';
     $('#q-pose').hidden = this.mode === 'video';
+    const pm = this.mode === 'portrait';
+    $('#q-shot').hidden = !pm; $('#q-look').hidden = !pm; $('#q-tone').hidden = pm; $('#q-beauty').hidden = pm;
+    if (!pm) $('#btn-zoom').hidden = true;
+    $('#q-look').classList.toggle('is-set', pm && this.portrait.preset !== 'natural');
     const sh = $('#btn-shutter');
     sh.classList.toggle('video', this.mode === 'video');
     sh.setAttribute('aria-label', this.mode === 'video' ? (this.recording ? t('ui.stop') : t('ui.record')) : t('ui.shutter'));
@@ -229,6 +238,7 @@ export class CameraScreen {
   _needFx() {
     return settings.liveBeauty !== 'off' || settings.liveTone !== 'natural' || this.bg.mode !== 'none' || settings.slim || this._nightOn();
   }
+  _sensors() { return sensors.available ? { pitch: sensors.pitch, roll: sensors.roll, available: true } : { pitch: null, roll: null, available: false }; }
   _nightOn() { return this.night === 'on' || (this.night === 'auto' && this.A.exp && this.A.exp.low); }
 
   _frame(now) {
@@ -289,7 +299,7 @@ export class CameraScreen {
 
   _applyLive() {
     if (!this.live) return;
-    this.live.setOptions({ tone: settings.liveTone, beauty: settings.liveBeauty, slim: !!settings.slim, strength: 0.7 });
+    this.live.setOptions({ tone: this.mode === 'portrait' ? 'natural' : settings.liveTone, beauty: settings.liveBeauty, slim: !!settings.slim, strength: 0.7, portrait: this.mode === 'portrait' ? { preset: this.portrait.preset } : null });
     const bg = { ...this.bg };
     if (bg.mode === 'replace' && !bg.image) {
       const c = makeCanvas(this.fx.width, this.fx.height);
@@ -303,7 +313,8 @@ export class CameraScreen {
 
   async _analyze(now) {
     const v = this.video;
-    const fr = grab(v, this.crop, 128);
+    const fr = grab(v, this.crop, this.mode === 'portrait' ? 256 : 128);
+    this._lastFrame = fr;
     const A = this.A;
     A.facing = this.cam.facing;
     A.sensors = sensors;
@@ -332,7 +343,7 @@ export class CameraScreen {
       const people = (A.faces && A.faces.length) || (A.poses && A.poses.length);
       const want = {
         face: true,
-        pose: this.mode === 'photo' ? (n % 2 === 0 || !!this.pose) : n % 4 === 0,
+        pose: this.mode !== 'video' ? (n % 2 === 0 || !!this.pose) : n % 4 === 0,
         object: !people && n % 6 === 0,
         seg: this.bg.mode !== 'none' && this._needFx() && n % 2 === 0,
       };
@@ -365,7 +376,7 @@ export class CameraScreen {
       if (sensors.panSpeed > 45) res.tips.unshift({ key: 'g.pan_slow', prio: 95 });
       res.stability = Math.round(100 * (1 - clamp(shake, 0, 1)));
     }
-    if (this._nightOn() && this.mode === 'photo') {
+    if (this._nightOn() && this.mode !== 'video') {
       if (this.scene === 'selfie' || (this.cam.facing === 'user')) res.tips.push({ key: 'g.screenlight', prio: 5 });
       else if (A.faces && A.faces.length && this.cam.hasTorch && A.faces[0].box.w > 0.2) res.tips.push({ key: 'g.torch', prio: 6 });
       else if (!sensors.tripod) res.tips.push({ key: 'g.brace', prio: 4 });
@@ -379,6 +390,7 @@ export class CameraScreen {
       $('#pose-pct').textContent = pct + '%';
       if (this.poseRes && this.poseRes.tip) res.tips.unshift({ key: this.poseRes.tip.key, prio: 70, pose: true });
     }
+    const pg = this.mode === 'portrait' ? this.portrait.update(A, res, now) : null;
     res.tips.sort((a, b) => b.prio - a.prio);
     const tip = this.keeper.pickTip(res.tips, now);
     this.res = res;
@@ -386,18 +398,18 @@ export class CameraScreen {
     const thr = this.scene === 'landscape' || this.scene === 'other' ? 72 : 76;
     const blocking = tip && (tip.prio >= 40 || ['g.shake', 'g.eyes', 'g.cut_head', 'g.pan_slow'].includes(tip.key));
     const poseOk = !this.pose || (this.poseRes && this.poseRes.score >= 78);
-    const ready = res.score >= thr && !blocking && poseOk && shake < 0.35;
+    const ready = res.score >= thr && !blocking && poseOk && shake < 0.35 && (!pg || pg.gate);
     if (ready) { if (!this.readySince) { this.readySince = now; if (settings.haptics) vibrate(25); } }
     else this.readySince = 0;
     this.ready = ready;
     this._ui(res, tip, ready);
     // tự chụp
-    if (this.mode === 'photo' && settings.autoShot && ready && !this.busy && !this.countdown &&
+    if (this.mode !== 'video' && settings.autoShot && ready && !this.busy && !this.countdown &&
         now - this.readySince > 700 && now - this.lastShot > 3500 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
       this._shutter(true);
     }
     // giơ tay để hẹn giờ (cổ tay cao hơn đầu ~0.8 s)
-    if (this.mode === 'photo' && !this.busy && !this.countdown && A.poses && A.poses.length) {
+    if (this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) {
       const up = A.poses.some((p) => (p[15].v > 0.6 && p[15].y < p[0].y - 0.05) || (p[16].v > 0.6 && p[16].y < p[0].y - 0.05));
       if (up) { if (!this.handUpSince) this.handUpSince = now; else if (now - this.handUpSince > 800 && now - this.lastShot > 4000) { this.handUpSince = 0; this._timerShot(3); } }
       else this.handUpSince = 0;
@@ -422,9 +434,9 @@ export class CameraScreen {
     sp.classList.toggle('good', score >= 76);
     const scp = $('#scene-pill');
     scp.hidden = false;
-    scp.textContent = t('scene.' + this.scene) + (this._nightOn() ? ' · ' + t('mode.night') : '');
+    scp.textContent = (this.mode === 'portrait' && this.portrait.label() ? this.portrait.label() : t('scene.' + this.scene)) + (this._nightOn() ? ' · ' + t('mode.night') : '');
     // đọc to (dáng / selfie / hẹn giờ / kịch bản)
-    if (settings.voice && text && (this.pose || this.cam.facing === 'user' || this.script)) {
+    if (settings.voice && text && (this.pose || this.cam.facing === 'user' || this.script || this.mode === 'portrait')) {
       const now = performance.now();
       const key = ready ? 'ready' : tip && tip.key;
       if (key !== this.lastSpoken.key && now - this.lastSpoken.t > 2500) { this.lastSpoken = { key, t: now }; speak(text, getLang()); }
@@ -483,6 +495,7 @@ export class CameraScreen {
     const sh = $('#btn-shutter');
     sh.classList.add('busy');
     const snapshot = { scene: this.scene, people: this.people, A: { ...this.A }, roll: sensors.available ? sensors.roll : null, pitch: sensors.pitch, crop: { ...this.crop }, aspect: this.aspect, aspectVal: this._aspectVal(), mirror: this.cam.mirror, pose: this.pose, deco: JSON.parse(JSON.stringify(this.deco)), bg: { mode: this.bg.mode, amount: this.bg.amount, backdrop: this.bg.backdrop }, liveTone: settings.liveTone, liveBeauty: settings.liveBeauty };
+    if (this.mode === 'portrait') snapshot.portrait = { shot: this.portrait.shot || 'half', preset: this.portrait.preset, light: this.portrait.res && this.portrait.res.light ? this.portrait.res.light.pattern : null };
     try {
       let source = null, night = null;
       if (this._nightOn()) {
@@ -498,6 +511,12 @@ export class CameraScreen {
         if (light) light.remove();
         this.progress = null; this.progressText = null;
         if (r) { source = r.canvas; night = { frames: r.frames }; }
+      }
+      if (!source && this.mode === 'portrait' && this.A.faces && this.A.faces.length >= 2 && this.vision.available) {
+        // nhóm: chùm khung, chọn khung mọi người mở mắt / ghép mặt
+        this._flash();
+        const g = await this.portrait.captureGroup(this.vision, this.crop);
+        if (g && g.canvas) { source = g.canvas; if (g.group) snapshot.portrait.group = g.group; }
       }
       if (!source) {
         this._flash();

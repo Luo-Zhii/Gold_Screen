@@ -5,6 +5,7 @@ import { settings, addItem as dbAdd, updateItem, addUserSticker, isQuotaError } 
 import { grab, exposure, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
 import { classify, ASPECT_VAL } from '../analysis/scene.js';
 import { features, evaluate, explain, autoCrop } from '../analysis/composition.js';
+import { shotCrop } from '../portrait/shots.js';
 import { prepareEdit } from '../edit/index.js';
 import { drawBackdrop } from '../deco/backgrounds.js';
 import { paletteFromImage } from '../deco/palette.js';
@@ -132,6 +133,16 @@ export class Editor {
     this.F = features(this.A);
     const aspects = snap.aspect && snap.aspect !== 'full' ? [snap.aspect] : null;
     this.crop = autoCrop(this.F, this.scene, this.S.width / this.S.height, aspects ? { aspects } : {});
+    // chân dung: cắt theo luật của kiểu khung (mắt 1/3, khoảng trên đầu, không cắt ở khớp)
+    if (snap.portrait && this.A.faces[0]) {
+      try {
+        const pc = shotCrop(this.A.faces[0], this.A.poses[0] || null, snap.portrait.shot || 'half', this.S.width / this.S.height);
+        if (pc && pc.w > 0 && pc.h > 0) {
+          const rect = { x: pc.x, y: pc.y, w: pc.w, h: pc.h };
+          this.crop = { ...this.crop, rect, changed: rect.w * rect.h < 0.97, aspect: null };
+        }
+      } catch (e) { console.warn(e); }
+    }
     this.useCrop = this.crop.changed;
     $('#ed-crop-row').hidden = !this.crop.changed;
     this._syncCropChips();

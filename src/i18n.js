@@ -1,5 +1,6 @@
 // Song ngữ Việt (mặc định) / Anh. t('key', {n: 3}) thay {n}.
 import { STRINGS as EDIT_PORTRAIT } from './edit/portrait-strings.js';
+import { STRINGS as PORTRAIT } from './portrait/strings.js';
 const VI = {
   app: 'Khung Vàng',
   // chế độ
@@ -166,7 +167,7 @@ const EN = {
 };
 
 // chuỗi do các module riêng giữ (không ghi đè khoá đã có ở đây)
-for (const src of [EDIT_PORTRAIT]) {
+for (const src of [EDIT_PORTRAIT, PORTRAIT]) {
   for (const k in src.vi) if (!(k in VI)) VI[k] = src.vi[k];
   for (const k in src.en) if (!(k in EN)) EN[k] = src.en[k];
 }
