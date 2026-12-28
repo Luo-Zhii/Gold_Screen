@@ -27,7 +27,7 @@ class App {
 
     onScreen('camera', () => this.camera.start());
     onScreen('leave:camera', () => this.camera.stop());
-    onScreen('leave:editor', () => this.editor._dispose());
+    onScreen('leave:editor', () => this.editor.leave());
 
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installEvt = e; });
     this.vision.ready.then(() => { if (!this.vision.available) toast(t('ui.no_models'), 3500); });

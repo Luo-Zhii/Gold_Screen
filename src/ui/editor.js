@@ -30,7 +30,7 @@ export class Editor {
   }
 
   _bind() {
-    $('#ed-back').addEventListener('click', () => { this._dispose(); back(); });
+    $('#ed-back').addEventListener('click', () => back());
     $('#ed-save').addEventListener('click', () => this.save(true));
     $('#ed-share').addEventListener('click', () => this.share());
     $('#ed-crop-auto').addEventListener('click', () => this._setCrop(true));
@@ -81,7 +81,7 @@ export class Editor {
       await this._buildSession();
       await this._render();
       this._panel();
-      if (opts.from === 'camera') this.save(false); // ảnh vừa chụp: tự lưu bản đã chỉnh
+      if (opts.from === 'camera') this._savePromise = this.save(false); // ảnh vừa chụp: tự lưu bản đã chỉnh
     } catch (e) {
       if (!isAbort(e)) { console.warn(e); toast(String(e && e.message || e)); }
     } finally {
@@ -493,6 +493,14 @@ export class Editor {
       await shareOrDownload(r.blob, `KhungVang_${stamp()}.${r.ext}`, 'Khung Vàng');
     } catch (e) { if (!isAbort(e)) console.warn(e); }
     busy('#ed-busy', false);
+  }
+
+  /** Rời màn: chờ lượt tự lưu (nếu đang chạy) rồi mới giải phóng, để không mất ảnh vừa chụp. */
+  leave() {
+    const p = this._savePromise, sess = this.session;
+    this._savePromise = null;
+    if (!p) { this._dispose(); return; }
+    p.finally(() => { if (this.session === sess) this._dispose(); });
   }
 
   _dispose() {
