@@ -10,8 +10,8 @@ import { prepareEdit } from '../edit/index.js';
 import { drawBackdrop } from '../deco/backgrounds.js';
 import { paletteFromImage } from '../deco/palette.js';
 import { suggestBackdrop } from '../deco/suggest.js';
-import { go, back, cardRow, chipRow, tileGrid, section, slider, toast, busy } from './shell.js';
-import { toneItems, beautyItems, bgItems, backdropItems, portraitPresetItems } from './pickers.js';
+import { back, toast, busy } from './shell.js';
+import { installTools, specialFor } from './editor-tools.js';
 import { newDeco, hasDeco, renderDecorated, contentRect, StickerLayer, openDecorSheet, registerUserSticker } from './decor.js';
 import { watermarkOn, drawWatermark } from './watermark.js';
 
@@ -23,7 +23,6 @@ export class Editor {
     this.vision = app.vision;
     this.view = $('#ed-canvas');
     this.layerC = $('#ed-layer');
-    this.tab = 'tone';
     this.faces = [];
     this.deco = newDeco();
     this.layer = new StickerLayer(this.layerC, () => this.deco, () => this._compose());
@@ -34,13 +33,10 @@ export class Editor {
     $('#ed-back').addEventListener('click', () => back());
     $('#ed-save').addEventListener('click', () => this.save(true));
     $('#ed-share').addEventListener('click', () => this.share());
-    $('#ed-crop-auto').addEventListener('click', () => this._setCrop(true));
-    $('#ed-crop-orig').addEventListener('click', () => this._setCrop(false));
-    $$('#ed-tabs .ed-tab').forEach((b) => b.addEventListener('click', () => { this.tab = b.dataset.tab; this._panel(); }));
     // giữ để xem gốc (khi không chạm sticker / không đang tô viền)
     const box = $('#ed-box');
     const down = () => {
-      if (this.brush || this.layer.sel >= 0 || !this.C) return;
+      if (this.brush || this.erase || this.layer.sel >= 0 || !this.C) return;
       this._holdT = setTimeout(() => { this.showOrig = true; this._compose(); }, 140);
     };
     const up = () => { clearTimeout(this._holdT); if (this.showOrig) { this.showOrig = false; this._compose(); } };
@@ -82,17 +78,29 @@ export class Editor {
     this.portraitSnap = snap.portrait || null;
     if (this.recipe && this.recipe.o) this.o = { ...this.o, ...this.recipe.o, bg: { ...this.o.bg, ...(this.recipe.o.bg || {}) } };
     if (this.recipe && this.recipe.deco) this.deco = this.recipe.deco;
-    this.tab = this.o.portrait ? 'portrait' : 'tone';
+    // luồng riêng mở thẳng từ camera: ảnh thẻ / ảnh sản phẩm (tự làm xong, chỉ còn chip đổi cỡ/nền)
+    this.special = specialFor(opts.tool, this.recipe);
+    if (this.special) {
+      this.o = { ...this.o, tone: 'natural', portrait: null, beauty: this.special.kind === 'id' ? 'natural' : 'off', bg: { ...this.o.bg, mode: 'none' } };
+      this.deco = newDeco();
+    }
+    this.erase = null; this.eraseStack = []; this.eraseN = 0; this.erased = false; this._autoErased = false;
+    this._idWarned = false; this._pdWarned = false;
     $('#ed-comment').textContent = '';
     $('#ed-score').hidden = true;
-    $('#ed-panel').innerHTML = '';
+    $('#ed-tools').innerHTML = '';
+    this._hideMore();
     busy('#ed-busy', true);
     try {
       await this._prepare(opts);
       await this._buildSession();
       await this._render();
-      this._panel();
-      if (opts.from === 'camera') this._savePromise = this.save(false); // ảnh vừa chụp: tự lưu bản đã chỉnh
+      this._tools();
+      if (opts.from === 'camera') {
+        this._savePromise = this.save(false); // ảnh vừa chụp: tự lưu bản đã chỉnh
+        // thử thách hôm nay: chấm ảnh vừa lưu (chỉ báo khi đạt)
+        this._savePromise.then((r) => { if (r && this.item && !this.special) import('./gallery-extras.js').then((g) => g.scoreLatest && g.scoreLatest(this.item)).catch(() => {}); });
+      }
     } catch (e) {
       if (!isAbort(e)) { console.warn(e); toast(String(e && e.message || e)); }
     } finally {
@@ -164,8 +172,9 @@ export class Editor {
       this.crop = { ...this.crop, rect: this.recipe.crop.rect || this.crop.rect, changed: true };
       this.useCrop = !!this.recipe.crop.use;
     }
-    $('#ed-crop-row').hidden = !this.crop.changed;
-    this._syncCropChips();
+    this.crop0 = this.crop;
+    if (this.special) this.useCrop = false; // ảnh thẻ / sản phẩm tự cắt theo khuôn riêng, cần cả ảnh
+    this.cropMode = this.useCrop || !this.crop.changed ? 'auto' : 'orig';
   }
 
   async _analyze(canvas, withObjects) {
@@ -185,20 +194,6 @@ export class Editor {
     }
     if (A.faces[0]) A.exp = exposure(fr, A.faces[0].box);
     return A;
-  }
-
-  _syncCropChips() {
-    $('#ed-crop-auto').classList.toggle('is-on', !!this.useCrop);
-    $('#ed-crop-orig').classList.toggle('is-on', !this.useCrop);
-  }
-
-  async _setCrop(on) {
-    if (on === this.useCrop || !this.S) return;
-    this.useCrop = on;
-    this._syncCropChips();
-    busy('#ed-busy', true);
-    try { await this._buildSession(); await this._render(); this._panel(); } catch (e) { if (!isAbort(e)) console.warn(e); }
-    busy('#ed-busy', false);
   }
 
   // ---------- 2) phiên chỉnh ảnh trên vùng đã cắt ----------
@@ -223,8 +218,7 @@ export class Editor {
       night: this.opts.night || undefined,
     });
     this.palette = null;
-    $('#ed-tab-portrait').hidden = !(faces.length || this.session.hasPerson);
-    if (this.tab === 'portrait' && $('#ed-tab-portrait').hidden) { this.tab = 'tone'; this.o.portrait = null; }
+    if (this.o.portrait && !(faces.length || this.session.hasPerson)) this.o.portrait = null;
     const ev = evaluate(this.F, this.scene, { rect: r || { x: 0, y: 0, w: 1, h: 1 } });
     this.eval = ev;
     const sc = $('#ed-score');
@@ -249,7 +243,8 @@ export class Editor {
   _renderOpts() { return { tone: this.o.tone, strength: this.o.strength, beauty: this.o.beauty, bg: this._bgOpts(), portrait: this.o.portrait ? { preset: this.o.portrait } : undefined }; }
 
   async _render() {
-    const out = await this.session.render(this._renderOpts(), { maxSide: PREVIEW_SIDE() });
+    let out = await this.session.render(this._renderOpts(), { maxSide: PREVIEW_SIDE() });
+    if (this.special) { const sp = this._specialCanvas(out); if (sp) out = sp; }
     this.preview = out;
     if (!this.palette) { try { this.palette = paletteFromImage(out); } catch (_) { /* */ } }
     if (!this.deco.palette && this.palette) this.deco.palette = this.palette;
@@ -299,106 +294,17 @@ export class Editor {
   }
   _decoFaces() { return this.deco && this.deco.ar ? this.faces.map((f) => ({ box: f.box, landmarks: f.landmarks })) : null; }
 
-  // ---------- bảng điều khiển ----------
-  _panel() {
-    const p = $('#ed-panel');
-    p.innerHTML = '';
-    $$('#ed-tabs .ed-tab').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === this.tab));
-    this.brush = null;
-    this.layer.enabled = true;
-    if (!this.session) return;
-    if (this.tab === 'tone') {
-      const items = toneItems();
-      p.append(cardRow(items, this.o.portrait ? null : this.o.tone, (id) => { this.o.tone = id; settings.tone = id; this.o.portrait = null; this._rerender(); }));
-      p.append(slider(t('ui.strength'), this.o.strength, (v, final) => { this.o.strength = v; settings.strength = v; if (final) this._rerender(); }));
-      const reset = el('button', { class: 'chip' }, t('ui.original'));
-      reset.onclick = () => this.resetToOriginal();
-      p.append(el('div', { class: 'chips-row' }, reset));
-      this._tonePreviews(p, items);
-    } else if (this.tab === 'portrait') {
-      const items = [{ id: 'off', label: t('ui.none'), draw: (cv) => { const g = ctx2d(cv); g.fillStyle = '#2a2a35'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#777'; g.lineWidth = 6; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.width * 0.22, 0, 7); g.moveTo(cv.width * 0.34, cv.height * 0.66); g.lineTo(cv.width * 0.66, cv.height * 0.34); g.stroke(); } }, ...portraitPresetItems()];
-      p.append(cardRow(items, this.o.portrait || 'off', (id) => { this.o.portrait = id === 'off' ? null : id; this._rerender(); }));
-      p.append(section(t('ui.beauty'), chipRow(beautyItems().map((b) => ({ id: b.id, label: b.label })), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); })));
-      this._tonePreviews(p, items.slice(1), 'portrait');
-    } else if (this.tab === 'beauty') {
-      p.append(cardRow(beautyItems(), this.o.beauty, (id) => { this.o.beauty = id; settings.beauty = id; this._rerender(); }));
-      if (!this.session.hasSkin) p.append(el('p', { class: 'ed-comment', text: t('g.find_subject') }));
-    } else if (this.tab === 'bg') {
-      const extra = el('div');
-      const renderExtra = () => {
-        extra.innerHTML = '';
-        const m = this.o.bg.mode;
-        if (m === 'bokeh' || m === 'strong') extra.append(slider(t('ui.blur_amount'), this.o.bg.amount, (v, final) => { this.o.bg.amount = v; settings.bgAmount = v; if (final) this._rerender(); }));
-        if (m === 'replace') {
-          const pick = el('button', { class: 'chip' }, t('bg.pick'));
-          pick.onclick = async () => {
-            const f = await this.app.pickFile('#file-bg');
-            if (!f) return;
-            const bmp = await blobToBitmap(f);
-            this.bgImage = drawToCanvas(bmp, null, 2048);
-            this._rerender();
-          };
-          extra.append(el('div', { class: 'chips-row' }, pick), section(null, tileGrid(backdropItems(), this.o.bg.backdrop || null, (id) => { this.o.bg.backdrop = id; this.bgImage = null; this._rerender(); })));
-        }
-        if (m !== 'none') {
-          const row = el('div', { class: 'chips-row' });
-          if (this.session.maskConfidence === 'low') row.append(el('span', { class: 'pill', text: t('bg.low_conf') }));
-          const fix = el('button', { class: 'chip' }, t('ui.fix_edge'));
-          fix.onclick = () => this._startBrush(extra);
-          row.append(fix);
-          if (m === 'transparent') {
-            const st = el('button', { class: 'chip' }, t('ui.make_sticker'));
-            st.onclick = () => this._makeSticker();
-            row.append(st);
-          }
-          extra.append(row);
-        }
-      };
-      const canMask = this.session.hasSubjectMask || this.session.hasPerson;
-      const items = bgItems().filter((x) => x.id === 'none' || canMask);
-      p.append(cardRow(items, this.o.bg.mode, (id) => {
-        this.o.bg.mode = id;
-        if (id === 'replace' && !this.o.bg.backdrop) this.o.bg.backdrop = suggestBackdrop({ scene: this.scene, date: new Date() });
-        this._rerender(); renderExtra();
-      }), extra);
-      renderExtra();
-    } else if (this.tab === 'deco') {
-      const open = el('button', { class: 'btn primary sm' }, t('ui.deco'));
-      open.onclick = () => this._decoSheet();
-      p.append(el('div', { class: 'chips-row' }, open));
-      this._decoSheet();
-    }
-  }
-
-  /** Ảnh xem trước nhỏ cho từng thẻ Tông, vẽ lần lượt để không tranh với bản chính. */
-  async _tonePreviews(p, items, kind = 'tone') {
-    const sess = this.session;
-    await new Promise((r) => setTimeout(r, 60));
-    const cvs = [...p.querySelector('.cards').querySelectorAll('.card canvas')].slice(kind === 'portrait' ? 1 : 0);
-    for (let i = 0; i < items.length; i++) {
-      if (sess !== this.session || !cvs[i]) return;
-      try {
-        const c = await sess.render(kind === 'portrait' ? { ...this._renderOpts(), portrait: { preset: items[i].id } } : { ...this._renderOpts(), tone: items[i].id, portrait: undefined }, { maxSide: 160 });
-        const g = ctx2d(cvs[i]);
-        const s = Math.max(cvs[i].width / c.width, cvs[i].height / c.height);
-        g.drawImage(c, (cvs[i].width - c.width * s) / 2, (cvs[i].height - c.height * s) / 2, c.width * s, c.height * s);
-      } catch (_) { return; }
-    }
-    // trả lại bộ đệm cho bản xem lớn
-    if (sess === this.session) this._rerender();
-  }
-
   _decoSheet() {
     const W = this.view.width, H = this.view.height;
     openDecorSheet({
       deco: this.deco, live: false, scene: this.scene, people: this.people, hasFaces: this.faces.length > 0,
       aspect: W / H, W, H, faces: this.faces.map((f) => f.box), saliency: this.A && this.A.sal,
-      onChange: () => { this._compose(); this.layer.draw(); },
+      onChange: () => { this._compose(); this.layer.draw(); this._tools(); },
     });
   }
 
   // ---------- sửa viền bằng cọ ----------
-  _startBrush(container) {
+  _startBrush() {
     this.brush = { add: true, cur: null };
     this.layer.enabled = false;
     const add = el('button', { class: 'chip is-on' }, t('ui.brush_add'));
@@ -406,33 +312,40 @@ export class Editor {
     const done = el('button', { class: 'btn primary sm' }, t('ui.done'));
     add.onclick = () => { this.brush.add = true; add.classList.add('is-on'); rem.classList.remove('is-on'); };
     rem.onclick = () => { this.brush.add = false; rem.classList.add('is-on'); add.classList.remove('is-on'); };
-    done.onclick = () => { this.brush = null; this.layer.enabled = true; ctx2d(this.layerC).clearRect(0, 0, this.layerC.width, this.layerC.height); this._panel(); this._compose(); };
-    container.innerHTML = '';
-    container.append(el('div', { class: 'chips-row' }, add, rem, done));
+    done.onclick = () => { this.brush = null; this.layer.enabled = true; ctx2d(this.layerC).clearRect(0, 0, this.layerC.width, this.layerC.height); this._tools(); this._compose(); };
+    this._showMore(el('div', { class: 'chips-row' }, add, rem, done));
     this._compose();
   }
   _pt(e) { const r = this.layerC.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; }
   _brushDown(e) {
-    if (!this.brush) return;
+    const st = this.brush || this.erase;
+    if (!st || this._erasing) return;
     e.stopPropagation(); e.preventDefault();
     this.layerC.setPointerCapture(e.pointerId);
-    this.brush.cur = { points: [this._pt(e)], radius: 0.035, add: this.brush.add };
+    st.cur = { points: [this._pt(e)], radius: 0.035, add: this.brush ? this.brush.add : true };
   }
   _brushMove(e) {
-    if (!this.brush || !this.brush.cur) return;
+    const st = this.brush || this.erase;
+    if (!st || !st.cur) return;
     e.stopPropagation();
-    const p = this.brush.cur.points;
+    const p = st.cur.points;
     p.push(this._pt(e));
     const g = ctx2d(this.layerC), W = this.layerC.width, H = this.layerC.height;
     const a = p[p.length - 2], b = p[p.length - 1];
-    g.strokeStyle = this.brush.add ? 'rgba(120,255,170,0.6)' : 'rgba(255,90,90,0.6)';
+    g.strokeStyle = this.erase ? 'rgba(255,214,102,0.6)' : this.brush.add ? 'rgba(120,255,170,0.6)' : 'rgba(255,90,90,0.6)';
     g.lineWidth = 0.07 * W; g.lineCap = 'round';
     g.beginPath(); g.moveTo(a.x * W, a.y * H); g.lineTo(b.x * W, b.y * H); g.stroke();
   }
   async _brushUp(e) {
-    if (!this.brush || !this.brush.cur) return;
+    const st = this.brush || this.erase;
+    if (!st || !st.cur) return;
     e.stopPropagation();
-    const s = this.brush.cur; this.brush.cur = null;
+    const s = st.cur; st.cur = null;
+    if (this.erase) {
+      this._erasing = true;
+      try { await this._eraseStroke(s.points, s.radius); } finally { this._erasing = false; }
+      return;
+    }
     const c = this._contentNorm();
     const pts = s.points.map((p) => ({ x: (p.x - c.x) / c.w, y: (p.y - c.y) / c.h }));
     try { this.session.editMask([{ points: pts, radius: s.radius / c.w, add: s.add }]); await this._render(); } catch (err) { console.warn(err); }
@@ -472,10 +385,11 @@ export class Editor {
 
   // ---------- xuất ----------
   async _exportBlob() {
-    const full = await this.session.render(this._renderOpts());
-    const transparent = this.o.bg.mode === 'transparent' && !this.deco.frame;
+    let full = await this.session.render(this._renderOpts());
+    if (this.special) { const sp = this._specialCanvas(full); if (sp) { freeCanvas(full); full = sp; } }
+    const transparent = this.o.bg.mode === 'transparent' && !this.deco.frame && !this.special;
     let out = full;
-    if (hasDeco(this.deco) || watermarkOn()) {
+    if (!this.special && (hasDeco(this.deco) || watermarkOn())) {
       out = makeCanvas(full.width, full.height);
       const og = ctx2d(out);
       renderDecorated(og, out.width, out.height, (gg, r) => drawCover(gg, full, r), this.deco, { faces: this._decoFaces(), t: 0 });
@@ -495,10 +409,12 @@ export class Editor {
     if (explicit) busy('#ed-busy', true, t('ui.processing'));
     try {
       const r = await this._exportBlob();
-      const meta = { scene: this.scene, score: this.eval ? this.eval.score : null, comment: $('#ed-comment').textContent, portrait: this.o.portrait || null };
-      // không phá huỷ: giữ ảnh gốc (một lần) + công thức chỉnh
-      let orig = this.item && this.item.orig;
-      if (!orig && this.base) { try { orig = await toBlob(this.base, 'image/jpeg', 0.92); } catch (_) { orig = null; } }
+      const meta = { scene: this.scene, score: this.eval ? this.eval.score : null, comment: $('#ed-comment').textContent, portrait: this.o.portrait || null, special: this.special ? this.special.kind : null,
+        comps: this.eval ? this.eval.comps : null, guide: this.eval && this.eval.guide ? this.eval.guide.type || null : null };
+      // không phá huỷ: giữ ảnh gốc (một lần) + công thức chỉnh. Đã xoá vật thể ⇒ gốc mới = ảnh đã xoá (đã thẳng).
+      let orig = this.erased ? null : this.item && this.item.orig;
+      const origSrc = this.erased ? this.S : this.base;
+      if (!orig && origSrc) { try { orig = await toBlob(origSrc, 'image/jpeg', 0.92); } catch (_) { orig = null; } }
       const recipe = this._recipe();
       const rec = { blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta, orig, recipe };
       if (this.item) this.item = await updateItem({ ...this.item, ...rec });
@@ -519,7 +435,8 @@ export class Editor {
   _recipe() {
     const o = { ...this.o, bg: { mode: this.o.bg.mode, amount: this.o.bg.amount, backdrop: this.o.bg.backdrop } };
     return {
-      v: 1, deg: this.deg || 0,
+      v: 1, deg: this.erased ? 0 : this.deg || 0,
+      special: this.special ? { ...this.special } : null,
       crop: this.crop && this.crop.rect ? { rect: this.crop.rect, use: !!this.useCrop } : null,
       o, deco: JSON.parse(JSON.stringify(this.deco || newDeco())),
       snap: { scene: this.scene, portrait: this.portraitSnap || null },
@@ -531,14 +448,16 @@ export class Editor {
   async resetToOriginal() {
     this.o = { ...this.o, tone: 'natural', strength: 0, beauty: 'off', bg: { mode: 'none', amount: this.o.bg.amount }, portrait: null };
     this.deco = newDeco();
-    if (this.useCrop) { this.useCrop = false; this._syncCropChips(); }
-    if (this.deg && this.base) {
+    this.useCrop = false; this.cropMode = 'orig';
+    if ((this.deg || this.erased) && this.base) {
       this.deg = 0;
-      if (this.S && this.S !== this.base) freeCanvas(this.S);
+      if (this.C === this.S) this.C = null;
+      for (const c of [this.S, ...(this.eraseStack || [])]) if (c && c !== this.base) freeCanvas(c);
+      this.eraseStack = []; this.eraseN = 0; this.erased = false;
       this.S = this.base;
     }
     busy('#ed-busy', true);
-    try { await this._buildSession(); await this._render(); this._panel(); } catch (e) { if (!isAbort(e)) console.warn(e); }
+    try { await this._buildSession(); await this._render(); this._tools(); } catch (e) { if (!isAbort(e)) console.warn(e); }
     busy('#ed-busy', false);
   }
 
@@ -548,7 +467,8 @@ export class Editor {
     try {
       const r = await this._exportBlob();
       const taken = settings.keepDate ? (this.item && (this.item.taken || this.item.created)) || Date.now() : null;
-      await shareOrDownload(r.blob, `KhungVang_${stamp(taken ? new Date(taken) : new Date())}.${r.ext}`, 'Khung Vàng', { takenAt: taken });
+      const name = this.special && this.special.kind === 'product' ? this._productName(r.ext) : `KhungVang_${stamp(taken ? new Date(taken) : new Date())}.${r.ext}`;
+      await shareOrDownload(r.blob, name, 'Khung Vàng', { takenAt: taken });
     } catch (e) { if (!isAbort(e)) console.warn(e); }
     busy('#ed-busy', false);
   }
@@ -565,10 +485,13 @@ export class Editor {
     if (this.session) { try { this.session.dispose(); } catch (_) { /* */ } }
     this.session = null;
     const seen = new Set();
-    for (const c of [this.C, this.S, this.base, this.bgImage]) if (c && !seen.has(c)) { seen.add(c); freeCanvas(c); }
+    for (const c of [this.C, this.S, this.base, this.bgImage, ...(this.eraseStack || [])]) if (c && !seen.has(c)) { seen.add(c); freeCanvas(c); }
+    this.eraseStack = [];
     this.C = this.S = this.base = this.preview = this.bgImage = null;
   }
 }
+
+installTools(Editor);
 
 export function drawCover(g, src, r) {
   const { w, h } = srcSize(src);

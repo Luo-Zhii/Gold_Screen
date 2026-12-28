@@ -1,14 +1,17 @@
-// Màn xem/sửa video: xem trước = đúng như bản xuất (tông, làm đẹp, phông, trang trí, chống rung).
-import { $, el, makeCanvas, ctx2d, freeCanvas, clamp, fmtTime, shareOrDownload, stamp, isIOS, isAbort } from '../util.js';
+// Màn sửa video, kiểu tối giản: mở ra là bản đã tự sửa (chống rung khi rung, tự cắt đầu/đuôi thừa,
+// chống nháy đèn 'auto', tông tự nhiên). Hàng nút một chạm: Tông · Làm đẹp · Nền · Trang trí · Cắt.
+// Chạm = phương án kế tiếp; giữ ≈0,5 s = dải "Mức" ẩn. Chạm vào khung video = phát/dừng.
+// Xem trước = đúng như bản xuất (cùng renderer, cùng bù rung + nghiêng).
+import { $, el, makeCanvas, ctx2d, freeCanvas, fmtTime, shareOrDownload, stamp, isIOS, isAbort, clamp } from '../util.js';
 import { t } from '../i18n.js';
-import { back, onScreen, cardRow, chipRow, slider, toast } from './shell.js';
-import { toneItems, beautyItems, bgItems, backdropItems } from './pickers.js';
-import { renderDecorated, StickerLayer, openDecorSheet, hasDeco, newDeco, cloneDeco } from './decor.js';
+import { back, onScreen, slider, toast } from './shell.js';
+import { toolButton } from './editor-tools.js';
+import { renderDecorated, StickerLayer, openDecorSheet, hasDeco, newDeco, cloneDeco, addItem as addDecoItem } from './decor.js';
 import { addItem, updateItem, isQuotaError } from '../store.js';
-import { createLiveRenderer, liveSupported } from '../edit/index.js';
-import { drawBackdrop } from '../deco/backgrounds.js';
-import { suggestBackdrop } from '../deco/suggest.js';
-import { analyzeVideo, correctionAt, STAB_ZOOM } from '../video/stabilize.js';
+import { createLiveRenderer, liveSupported, TONES, BEAUTY_LEVELS } from '../edit/index.js';
+import { drawBackdrop, BACKDROPS } from '../deco/backgrounds.js';
+import { suggestBackdrop, suggestDeco } from '../deco/suggest.js';
+import { analyzeVideo, correctionAt, rollScale, STAB_ZOOM } from '../video/stabilize.js';
 import { exportVideo, videoThumb, unlockAudio } from '../video/export.js';
 import { pickMime } from '../video/recorder.js';
 import { openVideo, seekTo, frameLoop } from '../video/media.js';
@@ -16,6 +19,9 @@ import { openVideo, seekTo, frameLoop } from '../video/media.js';
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
 const PREVIEW_SIDE = isIOS ? 720 : 960;
 const SHAKY = 0.35;
+const BG_CYCLE = ['none', 'bokeh', 'replace'];
+const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+const defOpts = () => ({ tone: 'natural', strength: 0.7, beauty: 'off', slim: false, bg: { mode: 'none', amount: 0.6, backdrop: null } });
 
 /** Vùng nguồn (chuẩn hoá) phủ tỉ lệ a, phóng zoom, dời theo bù rung — giống export.js. */
 function cropFor(sw, sh, a, zoom, corr) {
@@ -52,32 +58,34 @@ export class VideoScreen {
     this.g = this.canvas.getContext('2d');
     this.box = $('#vr-box');
     this.view = this.box.parentElement;
-    this.tab = 'tone';
     this.deco = newDeco();
-    this.opts = { tone: 'natural', strength: 0.7, beauty: 'off', slim: false, bg: { mode: 'none', amount: 0.6, backdrop: null } };
+    this.opts = defOpts();
     this.bgImages = new Map();
     this.clip = null; this.live = null; this.glc = null;
     this.playing = false; this.stopLoop = null;
     this.facesSrc = []; this.facesSeen = false; this.vBusy = false; this.n = 0;
-    this.analysis = null; this.stab = false; this.trim = false;
+    this.analysis = null; this.stab = false; this.trim = false; this.cut = 'full';
     this.exporting = null; this.anCtl = null; this.seq = 0;
     this.layer = new StickerLayer($('#vr-layer'), () => this.deco, () => this._redraw());
 
     $('#vr-back').addEventListener('click', () => back());
-    $('#vr-play').addEventListener('click', () => this._togglePlay());
-    $('#vr-stab').addEventListener('click', () => { this.stab = !this.stab; this._chips(); this._redraw(); });
-    $('#vr-trim').addEventListener('click', () => { this.trim = !this.trim; this._chips(); if (this.trim && this.clip) this._seekStart(); });
     $('#vr-export').addEventListener('click', () => this._export());
     $('#vr-share').addEventListener('click', () => this._share());
-    $('#vr-busy').addEventListener('click', () => { if (this.exporting) this.exporting.abort(); });
-    $('#vr-tabs').addEventListener('click', (e) => {
-      const b = e.target.closest('.ed-tab');
-      if (!b) return;
-      this.tab = b.dataset.tab;
-      $('#vr-tabs').querySelectorAll('.ed-tab').forEach((x) => x.classList.toggle('is-on', x === b));
-      this._panel();
-      if (this.tab === 'deco') this._decoSheet();
+    $('#vr-busy').addEventListener('click', (e) => { e.stopPropagation(); if (this.exporting) this.exporting.abort(); });
+    // chạm vào khung = phát/dừng (sticker bắt pointerdown riêng nên kéo sticker không phát)
+    let down = null;
+    this.box.addEventListener('pointerdown', (e) => {
+      down = e.target.closest('#vr-busy') || (e.pointerType === 'mouse' && e.button !== 0) ? null : { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     });
+    this.box.addEventListener('pointerup', (e) => {
+      const d = down; down = null;
+      if (!d || d.id !== e.pointerId || performance.now() - d.t > 450 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return;
+      this._hideMore();
+      this._togglePlay();
+    });
+    this.box.addEventListener('pointercancel', () => { down = null; });
+    this.box.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); this._togglePlay(); } });
+    this.box.tabIndex = 0;
     onScreen('leave:video', () => this._teardown());
     const relayout = () => { if (this.clip) this._layout(); };
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(relayout).observe(this.view);
@@ -91,13 +99,11 @@ export class VideoScreen {
     this.blob = blob; this.from = from; this.mime = mime || blob.type || '';
     this.item = item; this.outItem = null; this.outBlob = null; this.rawSaving = null;
     this.deco = deco ? cloneDeco(deco) : newDeco();
-    this.opts = { tone: 'natural', strength: 0.7, beauty: 'off', slim: false, bg: { mode: 'none', amount: 0.6, backdrop: null } };
-    this.analysis = null; this.stab = false; this.trim = false;
+    this.opts = defOpts();
+    this.analysis = null; this.stab = false; this.trim = false; this.cut = 'full';
     this.facesSrc = []; this.facesSeen = false;
-    this.tab = 'tone';
-    $('#vr-tabs').querySelectorAll('.ed-tab').forEach((x) => x.classList.toggle('is-on', x.dataset.tab === 'tone'));
     $('#vr-info').textContent = '';
-    this._chips(); this._setPlay(false);
+    this._tools(); this._setPlay(false);
     this._busy(t('ui.processing'));
     let clip;
     try { clip = await openVideo(blob); } catch (e) {
@@ -114,9 +120,10 @@ export class VideoScreen {
     this.canvas.width = this.W; this.canvas.height = this.H;
     this._initLive();
     this._layout();
-    this._panel();
+    this._tools();
     await this._detectNow(true);
     if (seq !== this.seq) return;
+    this._tools(true);   // nhận diện có thể vừa sẵn sàng: hiện Làm đẹp / Nền
     this._redraw();
     this._busy(null);
 
@@ -166,11 +173,6 @@ export class VideoScreen {
     if (text != null) $('#vr-busy-text').textContent = text;
   }
 
-  _chips() {
-    for (const [id, on] of [['#vr-stab', this.stab], ['#vr-trim', this.trim]]) {
-      const b = $(id); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    }
-  }
 
   // ---------- phân tích nền ----------
   async _analyze(seq) {
@@ -180,9 +182,8 @@ export class VideoScreen {
       const a = await analyzeVideo(this.blob, { signal: ctl.signal });
       if (seq !== this.seq) return;
       this.analysis = a;
-      if (a.shakeScore >= SHAKY) this.stab = true;
-      if (a.trim && (a.trim.start > 0.15 || a.trim.end < a.duration - 0.15)) this.trim = true;
-      this._chips();
+      this._setCut(this._cutModes()[0], true);
+      if (this.trim && !this.playing) await this._seekStart();
       this._redraw();
     } catch (e) {
       if (!isAbort(e)) console.warn('[video] analyze', e);
@@ -221,7 +222,7 @@ export class VideoScreen {
     try { const c = await openVideo(out); w = c.video.videoWidth; h = c.video.videoHeight; d = c.duration; c.close(); } catch (_) { /* */ }
     const thumb = await this._thumb(out);
     const fields = { type: 'video', blob: out, thumb, width: w, height: h, duration: d || this.dur, mime: out.type, ext: extOf(out) };
-    const meta = { from: this.from, edited: true, opts: { ...this.opts, bg: { ...this.opts.bg } }, stab: this.stab, trim: this.trim };
+    const meta = { from: this.from, edited: true, opts: { ...this.opts, bg: { ...this.opts.bg } }, stab: this.stab, trim: this.trim, cut: this.cut };
     let rec;
     if (this.outItem) rec = await updateItem({ ...this.outItem, ...fields, meta });
     else if (this.from === 'camera' && this.item && this.item.id) rec = await updateItem({ ...this.item, ...fields, meta: { ...(this.item.meta || {}), ...meta } });
@@ -265,44 +266,135 @@ export class VideoScreen {
   _wantFace() { const o = this.opts; return (o.beauty && o.beauty !== 'off') || o.slim || !!this.deco.ar; }
   _wantSeg() { return !!this.live && this.opts.bg.mode !== 'none'; }
 
-  _panel() {
-    const p = $('#vr-panel');
-    p.innerHTML = '';
-    const o = this.opts;
-    if (this.tab === 'tone') {
-      p.append(
-        cardRow(toneItems(), o.tone, (id) => { o.tone = id; this._changed(); }),
-        slider(t('ui.strength'), o.strength, (v) => { o.strength = v; this._applyLive(); if (!this.playing) this._redraw(); }),
+  // ---------- hàng nút ----------
+  _tools(keepMore = false) {
+    const bar = $('#vr-tools');
+    bar.innerHTML = '';
+    if (!keepMore) this._hideMore();
+    const o = this.opts, fx = !!this.live || liveSupported();
+    const vis = !!(this.app.vision && this.app.vision.available);
+    bar.append(toolButton({ icon: 'i-tone', label: t('ui.tone'), value: t('tone.' + o.tone), on: o.tone !== 'natural',
+      onTap: () => this._tapTone(), onHold: () => this._moreTone() }));
+    if (fx && vis) {
+      bar.append(
+        toolButton({ icon: 'i-sparkle', label: t('ui.beauty'), value: t('beauty.' + o.beauty), on: o.beauty !== 'off',
+          onTap: () => this._tapBeauty(), onHold: () => this._moreBeauty() }),
+        toolButton({ icon: 'i-bg', label: t('ed.bg'), value: t('bg.' + o.bg.mode), on: o.bg.mode !== 'none',
+          onTap: () => this._tapBg(), onHold: () => this._moreBg() }),
       );
-    } else if (this.tab === 'beauty') {
-      const slim = chipRow([{ id: 'slim', label: t('ui.slim') }], o.slim ? 'slim' : null, () => {
-        o.slim = !o.slim;
-        const c = slim.querySelector('.chip'); c.classList.toggle('is-on', o.slim); c.setAttribute('aria-checked', o.slim ? 'true' : 'false');
-        this._changed();
-      });
-      p.append(cardRow(beautyItems(), o.beauty, (id) => { o.beauty = id; this._changed(); }), slim);
-    } else if (this.tab === 'bg') {
-      const extra = el('div');
-      const renderExtra = () => {
-        extra.innerHTML = '';
-        if (o.bg.mode === 'bokeh' || o.bg.mode === 'strong') {
-          extra.append(slider(t('ui.blur_amount'), o.bg.amount, (v) => { o.bg.amount = v; this._applyLive(); if (!this.playing) this._redraw(); }));
-        } else if (o.bg.mode === 'replace') {
-          extra.append(cardRow(backdropItems(), o.bg.backdrop, (id) => { o.bg.backdrop = id; this._changed(); }, { size: 112 }));
-        }
-      };
-      const items = bgItems().filter((x) => x.id !== 'transparent');
-      p.append(cardRow(items, o.bg.mode, (id) => {
-        o.bg.mode = id;
-        if (id === 'replace' && !o.bg.backdrop) o.bg.backdrop = suggestBackdrop({ date: new Date() });
-        renderExtra(); this._changed();
-      }), extra);
-      renderExtra();
-    } else if (this.tab === 'deco') {
-      const b = el('button', { class: 'btn sm' }, t('ui.deco'));
-      b.addEventListener('click', () => this._decoSheet());
-      p.append(el('div', { class: 'chips-row' }, b));
     }
+    bar.append(
+      toolButton({ icon: 'i-deco', label: t('ui.deco'), value: '', on: hasDeco(this.deco),
+        onTap: () => this._tapDeco(), onHold: () => this._decoSheet() }),
+      toolButton({ icon: 'i-crop', label: t('vr.trim'), value: this._cutLabel(), on: this.trim || this.stab,
+        onTap: () => this._tapCut() }),
+    );
+  }
+
+  _showMore(...kids) { const m = $('#vr-more'); m.innerHTML = ''; m.append(...kids); m.hidden = false; }
+  _hideMore() { const m = $('#vr-more'); m.hidden = true; m.innerHTML = ''; }
+
+  _tapTone() {
+    this.opts.tone = next(TONES, this.opts.tone);
+    this._changed(); this._tools();
+  }
+  _moreTone() {
+    const reset = el('button', { class: 'chip', type: 'button' }, t('ui.original'));
+    reset.onclick = () => this._resetAll();
+    this._showMore(
+      slider(t('ed.level'), this.opts.strength, (v) => { this.opts.strength = v; this._applyLive(); if (!this.playing) this._redraw(); }),
+      el('div', { class: 'chips-row' }, reset),
+    );
+  }
+
+  _tapBeauty() {
+    if (!this.facesSeen) { toast(t('ed.no_face')); return; }
+    this.opts.beauty = next(BEAUTY_LEVELS, this.opts.beauty);
+    this._changed(); this._tools();
+  }
+  _moreBeauty() {
+    if (!this.facesSeen) { toast(t('ed.no_face')); return; }
+    const o = this.opts;
+    const c = el('button', { class: 'chip' + (o.slim ? ' is-on' : ''), type: 'button', 'aria-pressed': o.slim ? 'true' : 'false' }, t('ui.slim'));
+    c.onclick = () => {
+      o.slim = !o.slim;
+      c.classList.toggle('is-on', o.slim); c.setAttribute('aria-pressed', o.slim ? 'true' : 'false');
+      this._changed();
+    };
+    this._showMore(el('div', { class: 'chips-row' }, c));
+  }
+
+  _tapBg() {
+    const b = this.opts.bg;
+    b.mode = next(BG_CYCLE, BG_CYCLE.includes(b.mode) ? b.mode : 'replace');
+    if (b.mode === 'replace' && !b.backdrop) b.backdrop = suggestBackdrop({ date: new Date() });
+    this._changed(); this._tools();
+  }
+  _moreBg() {
+    const b = this.opts.bg;
+    if (b.mode === 'bokeh' || b.mode === 'strong') {
+      this._showMore(slider(t('ed.level'), b.amount, (v) => { b.amount = v; this._applyLive(); if (!this.playing) this._redraw(); }));
+    } else if (b.mode === 'replace') {
+      const c = el('button', { class: 'chip', type: 'button' }, t('ed.next_bg'));
+      c.onclick = () => { b.backdrop = next(BACKDROPS.map((x) => x.id), b.backdrop); this._changed(); };
+      this._showMore(el('div', { class: 'chips-row' }, c));
+    }
+  }
+
+  _tapDeco() {
+    if (hasDeco(this.deco)) {
+      const pal = this.deco.palette;
+      this.deco = newDeco(); this.deco.palette = pal;
+    } else {
+      const faces = this.facesSrc || [];
+      const s = suggestDeco({ scene: faces.length ? 'portrait' : 'other', people: faces.length, date: new Date() });
+      const d = this.deco;
+      if (s.frame) d.frame = s.frame;
+      if (s.ar && this.facesSeen) d.ar = s.ar;
+      for (const id of (s.stickers || []).slice(0, 2)) addDecoItem(d, { kind: 'static', id }, { W: this.W, H: this.H, faces: faces.map((f) => f.box) });
+    }
+    this.layer.draw(); this._changed(); this._tools();
+  }
+
+  // ---------- Cắt: tự cắt (+ chống rung) → đủ dài (+ chống rung) → gốc ----------
+  _cutModes() {
+    const a = this.analysis;
+    if (!a) return ['full'];
+    const list = [];
+    if (a.trim && (a.trim.start > 0.15 || a.trim.end < a.duration - 0.15)) list.push('auto');
+    list.push('full');
+    if (a.shakeScore >= SHAKY) list.push('raw');
+    return list;
+  }
+  _setCut(m, keepMore = false) {
+    const a = this.analysis;
+    this.cut = m;
+    this.trim = m === 'auto';
+    this.stab = !!a && a.shakeScore >= SHAKY && m !== 'raw';
+    this._tools(keepMore);
+  }
+  _cutLabel() {
+    if (!this.analysis) return '';
+    if (this.cut === 'raw') return t('ui.original');
+    const r = this._range();
+    return fmtTime(Math.max(0, r.end - r.start));
+  }
+  async _tapCut() {
+    if (!this.analysis) return;
+    const list = this._cutModes();
+    if (list.length < 2) return;
+    this._setCut(next(list, this.cut));
+    const v = this.clip && this.clip.video, r = this._range();
+    if (v && (v.currentTime < r.start || v.currentTime > r.end)) await this._seekStart();
+    else this._redraw();
+  }
+
+  _resetAll() {
+    this.opts = defOpts();
+    const pal = this.deco.palette;
+    this.deco = newDeco(); this.deco.palette = pal;
+    this._setCut(this._cutModes().includes('raw') ? 'raw' : 'full');
+    this.layer.draw(); this._changed(); this._tools();
   }
 
   _decoSheet() {
@@ -310,7 +402,7 @@ export class VideoScreen {
     openDecorSheet({
       deco: this.deco, live: false, scene: 'other', people: faces.length, hasFaces: this.facesSeen,
       aspect: this.W / this.H, W: this.W, H: this.H, faces: faces.map((f) => f.box), saliency: null,
-      onChange: () => { this.layer.draw(); this._changed(); },
+      onChange: () => { this.layer.draw(); this._changed(); this._tools(); },
     });
   }
 
@@ -356,18 +448,24 @@ export class VideoScreen {
     const sw = v.videoWidth, sh = v.videoHeight;
     const an = this.stab ? this.analysis : null;
     const zoom = an ? STAB_ZOOM : 1;
-    const corr = an ? correctionAt(an, tSec) : { dx: 0, dy: 0 };
+    const corr = an ? correctionAt(an, tSec) : { dx: 0, dy: 0, roll: 0 };
     const faces = [];
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     renderDecorated(g, W, H, (gg, r) => {
       const rw = Math.max(2, Math.round(r.w)), rh = Math.max(2, Math.round(r.h));
       const crop = cropFor(sw, sh, rw / rh, zoom, corr);
       if (this.deco.ar) for (const f of this.facesSrc) faces.push(faceToCrop(f, crop));
-      if (this.live && this.live.draw(v, { crop, outW: rw, outH: rh }) !== false) {
-        gg.drawImage(this.glc, 0, 0, rw, rh, r.x, r.y, r.w, r.h);
-        return;
-      }
-      gg.drawImage(v, crop.x * sw, crop.y * sh, crop.w * sw, crop.h * sh, r.x, r.y, r.w, r.h);
+      // nghiêng nhẹ: cùng cách export.js (một mức phóng cố định theo rollMax, xoay quanh tâm)
+      const rs = an && an.rollMax > 0.002 ? rollScale(an.rollMax, rw / rh) : 1, roll = rs > 1 ? corr.roll || 0 : 0;
+      const live = this.live && this.live.draw(v, { crop, outW: rw, outH: rh }) !== false;
+      const img = live ? this.glc : v;
+      const sr = live ? [0, 0, rw, rh] : [crop.x * sw, crop.y * sh, crop.w * sw, crop.h * sh];
+      if (rs === 1) { gg.drawImage(img, ...sr, r.x, r.y, r.w, r.h); return; }
+      gg.save();
+      gg.beginPath(); gg.rect(r.x, r.y, r.w, r.h); gg.clip();
+      gg.translate(r.x + r.w / 2, r.y + r.h / 2); gg.rotate(roll); gg.scale(rs, rs);
+      gg.drawImage(img, ...sr, -r.w / 2, -r.h / 2, r.w, r.h);
+      gg.restore();
     }, this.deco, { faces, t: tSec });
   }
 
@@ -381,10 +479,8 @@ export class VideoScreen {
 
   // ---------- phát ----------
   _setPlay(on) {
-    const b = $('#vr-play');
-    b.textContent = on ? '❚❚' : '▶';
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.classList.toggle('is-on', on);
+    $('#vr-play').hidden = !!on || !!this.exporting;
+    this.box.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
   async _seekStart() {
@@ -460,7 +556,7 @@ export class VideoScreen {
     const vis = this.app.vision && this.app.vision.available ? this.app.vision : null;
     try {
       const out = await exportVideo(this.blob, {
-        analysis: this.analysis, stabilize: this.stab, trim: this.trim,
+        analysis: this.analysis, stabilize: this.stab, trim: this.trim, deflicker: 'auto',
         tone: o.tone, strength: o.strength, beauty: o.beauty, slim: o.slim, bg: this._bgOpt(),
         vision: vis, faces: !!deco.ar, aspect: null, decorate,
         signal: ctl.signal,
@@ -478,6 +574,7 @@ export class VideoScreen {
       if (this.exporting === ctl) this.exporting = null;
       if (seq === this.seq) {
         this._busy(null);
+        this._setPlay(this.playing);
         this._initLive();
         if (this.clip) {
           await this._detectNow(true);

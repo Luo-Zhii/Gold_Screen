@@ -1,7 +1,10 @@
 // Màn Ghép ảnh: tự phân tích, chỉnh màu đồng bộ, chọn bố cục; kéo để dời khung cắt, giữ/kéo sang ô khác để đổi chỗ.
 import { $, clamp, sleep, vibrate, makeCanvas, freeCanvas, ctx2d, fitArea, SAFE_EXPORT_AREA, toBlob, shareOrDownload, stamp, blobToBitmap, drawToCanvas, isAbort } from '../util.js';
 import { t, getLang } from '../i18n.js';
-import { back, chipRow, toast, busy, onScreen } from './shell.js';
+import { back, toast, busy, onScreen } from './shell.js';
+import { toolButton } from './editor-tools.js';
+import { suggestDeco } from '../deco/suggest.js';
+import { hasDeco, addItem as addDecoItem } from './decor.js';
 import { newDeco, renderDecorated, StickerLayer, openDecorSheet } from './decor.js';
 import { TONE_IDS } from './pickers.js';
 import { addItem, settings, isQuotaError } from '../store.js';
@@ -111,8 +114,6 @@ export class CollageScreen {
     $('#cl-back').addEventListener('click', () => back());
     $('#cl-save').addEventListener('click', () => this.save());
     $('#cl-share').addEventListener('click', () => this.share());
-    $('#cl-layout').addEventListener('click', () => this._nextLayout());
-    $('#cl-deco').addEventListener('click', () => this._openDeco());
 
     const wrap = this.box.parentElement;
     if (window.ResizeObserver) new ResizeObserver(() => { if (this.state) this._fit(); }).observe(wrap);
@@ -225,14 +226,32 @@ export class CollageScreen {
   }
 
   // ---------------------------------------------------------------- điều khiển
+  /** Hàng nút một chạm: chạm = phương án kế tiếp (đã tự chọn sẵn phương án tốt nhất khi mở). */
   _buildChips() {
-    const put = (sel, row) => { row.style.display = 'contents'; $(sel).replaceChildren(row); };
-    put('#cl-aspects', chipRow(OUT_ASPECTS.map((a) => ({ id: a, label: a })), this.state.aspect, (a) => this._setAspect(a)));
-    put('#cl-gaps', chipRow(GAP_IDS.map((g) => ({ id: g, label: t('ui.gap_' + g) })), this.state.gap, (g) => {
-      if (this._busy) return;
-      this.state.gap = g; this._changed();
-    }));
-    put('#cl-tones', chipRow(TONE_IDS.map((id) => ({ id, label: t('tone.' + id) })), this.tone, (id) => this._setTone(id)));
+    const st = this.state;
+    if (!st) return;
+    const nx = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+    const ids = layoutsFor(st.photos.length, st.aspect, this._orients());
+    $('#cl-tools').replaceChildren(
+      toolButton({ icon: 'i-crop', label: t('ui.aspect'), value: st.aspect, onTap: () => { this._setAspect(nx(OUT_ASPECTS, st.aspect)); this._buildChips(); } }),
+      toolButton({ icon: 'i-shuffle', label: t('ui.layout'), value: (ids.indexOf(st.layoutId) + 1) + '/' + ids.length, onTap: () => { this._nextLayout(); this._buildChips(); } }),
+      toolButton({ icon: 'i-grid', label: t('ui.gap'), value: t('ui.gap_' + st.gap), onTap: () => { if (this._busy) return; st.gap = nx(GAP_IDS, st.gap); this._changed(); this._buildChips(); } }),
+      toolButton({ icon: 'i-tone', label: t('ui.tone'), value: t('tone.' + this.tone), on: this.tone !== 'natural', onTap: () => this._setTone(nx(TONE_IDS, this.tone)).then(() => this._buildChips()) }),
+      toolButton({ icon: 'i-deco', label: t('ui.deco'), on: hasDeco(this.deco), onTap: () => this._tapDeco(), onHold: () => this._openDeco() }),
+    );
+  }
+
+  /** Trang trí một chạm: chưa có → gợi ý tự động (khung + 2 sticker); có rồi → bỏ. Giữ = mở bảng đầy đủ. */
+  _tapDeco() {
+    if (!this.state || this._busy) return;
+    const d = this.deco;
+    if (hasDeco(d)) { const pal = d.palette; this.deco = newDeco(); this.deco.palette = pal; }
+    else {
+      const s = suggestDeco({ scene: 'other', people: 0, date: new Date() });
+      if (s.frame) d.frame = s.frame;
+      for (const id of (s.stickers || []).slice(0, 2)) addDecoItem(d, { kind: 'static', id }, { W: this.view.width, H: this.view.height, faces: [] });
+    }
+    this._changed(); this._buildChips();
   }
 
   _orients() { return this.state.photos.map(orientOf); }
@@ -278,7 +297,7 @@ export class CollageScreen {
     openDecorSheet({
       deco: this.deco, live: false, scene: 'other', people: 0, hasFaces: false,
       aspect: ASPECT_RATIO[this.state.aspect], W: this.view.width, H: this.view.height, faces: [],
-      onChange: () => this._changed(),
+      onChange: () => { this._changed(); this._buildChips(); },
     });
   }
 

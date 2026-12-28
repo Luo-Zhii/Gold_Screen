@@ -13,6 +13,8 @@ export const STRINGS = {
     'vc.audio_first': 'Tiếng clip đầu',
     'vc.audio_mix': 'Trộn tiếng',
     'v.deflicker': 'Chống nháy đèn',
+    'vr.trim': 'Cắt',
+    'vr.play_pause': 'Phát / dừng',
   },
   en: {
     'n.flyaway': 'Tidied flyaway hair',
@@ -27,5 +29,7 @@ export const STRINGS = {
     'vc.audio_first': 'First clip audio',
     'vc.audio_mix': 'Mix audio',
     'v.deflicker': 'Anti-flicker',
+    'vr.trim': 'Trim',
+    'vr.play_pause': 'Play / pause',
   },
 };
