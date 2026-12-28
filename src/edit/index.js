@@ -3,11 +3,12 @@ import { analyze } from './analyze.js';
 import { GLRenderer } from './gl.js';
 import { renderCPU } from './cpu.js';
 import { buildUniforms, notesFor, normOpts, optsKey, coverXf, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES } from './params.js';
+import { analyzePortrait, drawCatchlights, portraitK, PRESET, PORTRAIT_PRESETS, portraitPresetSwatch } from './portrait.js';
 import { TONES } from './tones.js';
 import { fitSize, freeCanvas, abortError, throwIfAborted, readRGBA, lumaOf } from './util.js';
 import { paintStrokes, composeMask, subjectCoefs, subjectBox, evalSubject, maskFrac } from './subject.js';
 
-export { TONES, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES };
+export { TONES, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES, PORTRAIT_PRESETS, portraitPresetSwatch };
 export { liveSupported, createLiveRenderer } from './live.js';
 
 const imgMeans = new WeakMap();
@@ -29,11 +30,20 @@ function imageMean(img) {
 
 
 const PREVIEW_CACHE = 4;
+const MAX_RENDER_AREA = 12.6e6; // iOS canvas / GL memory
+
+function ensurePortrait(P, source) {
+  if (P.portrait || P.portraitFailed) return;
+  try { P.portrait = analyzePortrait(P, source); } catch (e) {
+    console.warn('[edit] portrait analysis failed', e);
+    P.portrait = null; P.portraitFailed = true;
+  }
+}
 
 /**
  * Analyse once, render many times.
  * @param {HTMLCanvasElement|OffscreenCanvas|ImageBitmap} source
- * @param {{scene?:string, faces?:Array, seg?:object|null, signal?:AbortSignal, onProgress?:(p:number)=>void}} ctx
+ * @param {{scene?:string, faces?:Array, seg?:object|null, portrait?:boolean, signal?:AbortSignal, onProgress?:(p:number)=>void}} ctx
  * @returns {Promise<EditSession>}
  */
 export async function prepareEdit(source, ctx = {}) {
@@ -41,6 +51,7 @@ export async function prepareEdit(source, ctx = {}) {
   throwIfAborted(ctx.signal);
   const P = await analyze(source, ctx, ctx.onProgress);
   throwIfAborted(ctx.signal);
+  if (ctx.portrait) ensurePortrait(P, source);
   try { ctx.onProgress && ctx.onProgress(1); } catch (_) { /* ignore */ }
   return new EditSession(source, P);
 }
@@ -79,7 +90,8 @@ class EditSession {
   }
 
   /**
-   * @param {{tone?:string, strength?:number, beauty?:'off'|'natural'|'medium'|'strong', bg?:{mode:string, amount?:number, color?:string, image?:CanvasImageSource}, bgBlur?:boolean}} opts
+   * @param {{tone?:string, strength?:number, beauty?:'off'|'natural'|'medium'|'strong', bg?:{mode:string, amount?:number, color?:string, image?:CanvasImageSource}, bgBlur?:boolean, portrait?:{preset:'natural'|'studio'|'cinema'|'korean'|'bw_classic'|'linkedin'}}} opts
+   *   portrait: the preset's tone replaces opts.tone; bg.mode 'none' becomes an automatic lens blur.
    * @param {{maxSide?:number}} [size]
    * @returns {Promise<HTMLCanvasElement>}
    */
@@ -87,8 +99,9 @@ class EditSession {
     if (this._disposed) throw new Error('EditSession disposed');
     const o = normOpts(opts);
     const P = this._P;
+    if (o.portrait) ensurePortrait(P, this._src); // lazily when prepareEdit had no portrait flag
     const maxSide = size && size.maxSide > 0 ? size.maxSide : 0;
-    const { w, h } = fitSize(P.W, P.H, maxSide);
+    const { w, h } = fitSize(P.W, P.H, maxSide, MAX_RENDER_AREA);
     const key = `${optsKey(o)}|${w}x${h}`;
     const hit = this._cache.get(key);
     if (hit) {
@@ -111,7 +124,7 @@ class EditSession {
       const gl = this._getGL();
       if (gl) {
         try {
-          out = await gl.render(P, U, this._src, w, h, String(o.strength), check, img);
+          out = await gl.render(P, U, this._src, w, h, `${o.strength}|${o.portrait ? o.portrait.preset : ''}`, check, img);
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
           if (!gl.lost) { // shader/driver failure → CPU for the rest of the session
@@ -125,6 +138,8 @@ class EditSession {
       }
       if (!out) out = await renderCPU(P, U, this._src, w, h, check, maxSide ? 1.2e6 : 3.2e6, img);
       if (seq !== this._seq || this._disposed) { freeCanvas(out); throw abortError(); }
+      const pp = o.portrait ? PRESET[o.portrait.preset] : null;
+      if (pp && P.portrait && P.portrait.catch.length) drawCatchlights(out, P.portrait.catch, pp.catch * portraitK(o.strength));
       if (maxSide) {
         this._cache.set(key, out);
         while (this._cache.size > PREVIEW_CACHE) this._cache.delete(this._cache.keys().next().value);
@@ -153,6 +168,7 @@ class EditSession {
     if (!P.hasSubjectMask && P.maskConfidence === 'low' && !P.subjAuto.some((v) => v > 0.5)) P.maskConfidence = null;
     this.hasSubjectMask = P.hasSubjectMask;
     this.maskConfidence = P.maskConfidence;
+    if (P.portrait) P.portrait = null; // rebuilt from the edited mask on the next portrait render
     this._cache.clear(); // results are stale (canvases stay owned by caller)
   }
 

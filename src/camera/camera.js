@@ -102,6 +102,20 @@ export class Camera {
     return this._apply({ exposureCompensation: Math.max(r.min, Math.min(r.max, v)) });
   }
 
+  /** Zoom quang/số của track (Chrome Android; iOS Safari 17+ một số máy). null nếu không có. */
+  get zoomCaps() {
+    const z = this.caps && this.caps.zoom;
+    if (!z || !(z.max > z.min)) return null;
+    let cur = z.min;
+    try { const s = this.track.getSettings(); if (s.zoom) cur = s.zoom; } catch (_) { /* */ }
+    return { min: z.min, max: z.max, step: z.step || 0.1, current: cur };
+  }
+  async setZoom(v) {
+    const z = this.zoomCaps;
+    if (!z) return false;
+    return this._apply({ zoom: Math.max(z.min, Math.min(z.max, v)) });
+  }
+
   /** Đêm: hạ bù sáng để giữ đèn, gộp nhiều khung bù lại; trả true nếu chỉnh được. */
   async setNight(on) {
     if (!this.track) return false;

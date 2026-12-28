@@ -434,7 +434,7 @@ export async function analyze(source, ctx, onProgress) {
   if (blemishes.length) blemR = blemishes.map((b) => b.r).sort((a, b) => a - b)[blemishes.length >> 1];
 
   return {
-    W, H, scene, mono,
+    W, H, scene, mono, seg,
     wbGains: wb.gains, wbMag: wb.mag,
     ev, faceEV, faceG, logKey0,
     ltm: { h0, kh, s0, ks },

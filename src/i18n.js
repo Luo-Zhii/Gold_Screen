@@ -2,7 +2,7 @@
 const VI = {
   app: 'Khung Vàng',
   // chế độ
-  'mode.photo': 'Ảnh', 'mode.video': 'Video', 'mode.night': 'Đêm',
+  'mode.photo': 'Ảnh', 'mode.portrait': 'Chân dung', 'mode.video': 'Video', 'mode.night': 'Đêm',
   'night.auto': 'Đêm: Tự động', 'night.on': 'Đêm: Bật', 'night.off': 'Đêm: Tắt',
   // cảnh
   'scene.portrait': 'Chân dung', 'scene.group': 'Nhóm', 'scene.selfie': 'Selfie', 'scene.landscape': 'Phong cảnh',
@@ -87,11 +87,13 @@ const VI = {
   'v.unsupported': 'Trình duyệt này không quay được video.', 'v.merging': 'Đang ghép cảnh…',
   'ui.collage_need2': 'Cần ít nhất 2 ảnh.', 'ui.collage_fail': 'Không đọc được đủ ảnh để ghép.',
   'ui.about_text': 'Khung Vàng {v} — máy ảnh tự căn bố cục và tự chỉnh ảnh, chạy hoàn toàn trên máy, không gửi ảnh đi đâu. Nhận diện: MediaPipe (Apache-2.0).',
+  'ui.shot': 'Kiểu khung', 'ui.portrait_look': 'Chất chân dung', 'ui.auto': 'Tự động', 'ui.portrait': 'Chân dung',
+  'ui.zoom_manual': 'Máy không cho zoom {z}× — lùi xa thêm một chút.', 'ui.group_fixed': 'Đã thay {n} khuôn mặt nhắm mắt bằng khung khác (độ tin cậy {p}%).',
 };
 
 const EN = {
   app: 'Golden Frame',
-  'mode.photo': 'Photo', 'mode.video': 'Video', 'mode.night': 'Night',
+  'mode.photo': 'Photo', 'mode.portrait': 'Portrait', 'mode.video': 'Video', 'mode.night': 'Night',
   'night.auto': 'Night: Auto', 'night.on': 'Night: On', 'night.off': 'Night: Off',
   'scene.portrait': 'Portrait', 'scene.group': 'Group', 'scene.selfie': 'Selfie', 'scene.landscape': 'Landscape', 'scene.object': 'Object',
   'scene.food': 'Food', 'scene.architecture': 'Architecture', 'scene.night': 'Night', 'scene.other': 'Free',
@@ -158,6 +160,8 @@ const EN = {
   'v.unsupported': 'This browser cannot record video.', 'v.merging': 'Joining shots…',
   'ui.collage_need2': 'Pick at least 2 photos.', 'ui.collage_fail': 'Could not read enough photos to combine.',
   'ui.about_text': 'Khung Vàng {v} — a camera that frames and edits for you, fully on-device; photos never leave your phone. Detection: MediaPipe (Apache-2.0).',
+  'ui.shot': 'Framing', 'ui.portrait_look': 'Portrait look', 'ui.auto': 'Auto', 'ui.portrait': 'Portrait',
+  'ui.zoom_manual': 'Can’t zoom {z}× on this device — step back a little more.', 'ui.group_fixed': 'Swapped {n} closed-eye face(s) from another frame ({p}% confidence).',
 };
 
 const DICTS = { vi: VI, en: EN };

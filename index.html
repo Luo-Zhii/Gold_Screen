@@ -75,9 +75,12 @@
     <div id="script-hud" class="script-hud" hidden></div>
 
     <footer class="cam-bottom">
+      <button class="zoom-chip" id="btn-zoom" hidden></button>
       <div class="quick-row" role="toolbar">
         <button class="quick" id="q-pose"><svg><use href="#i-pose"/></svg><span data-i18n="ui.pose"></span></button>
         <button class="quick" id="q-beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
+        <button class="quick" id="q-shot" hidden><svg><use href="#i-crop"/></svg><span data-i18n="ui.shot"></span></button>
+        <button class="quick" id="q-look" hidden><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.portrait_look"></span></button>
         <button class="quick" id="q-tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
         <button class="quick" id="q-bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
         <button class="quick" id="q-deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
@@ -92,6 +95,7 @@
       </div>
       <div class="mode-row" role="tablist">
         <button class="mode is-on" data-mode="photo" role="tab" data-i18n="mode.photo"></button>
+        <button class="mode" data-mode="portrait" role="tab" data-i18n="mode.portrait"></button>
         <button class="mode" data-mode="video" role="tab" data-i18n="mode.video"></button>
       </div>
     </footer>

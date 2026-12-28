@@ -1,0 +1,33 @@
+// Strings for portrait presets (pp.*) and the new edit notes (n.*). Merged into i18n by the app.
+export const STRINGS = {
+  vi: {
+    'pp.natural': 'Tự nhiên',
+    'pp.studio': 'Studio',
+    'pp.cinema': 'Ấm điện ảnh',
+    'pp.korean': 'Hàn Quốc trong trẻo',
+    'pp.bw_classic': 'Đen trắng cổ điển',
+    'pp.linkedin': 'LinkedIn',
+    'n.relight': 'Đánh lại ánh sáng mặt',
+    'n.rim': 'Viền sáng tóc và vai',
+    'n.catchlight': 'Thêm ánh mắt',
+    'n.undereye': 'Làm sáng quầng mắt',
+    'n.skin_line': 'Chỉnh màu da tự nhiên',
+    'n.vignette': 'Tối nhẹ viền ảnh',
+    'n.lens_blur': 'Xoá phông kiểu ống 85mm',
+  },
+  en: {
+    'pp.natural': 'Natural',
+    'pp.studio': 'Studio',
+    'pp.cinema': 'Warm cinematic',
+    'pp.korean': 'Korean bright',
+    'pp.bw_classic': 'Classic B&W',
+    'pp.linkedin': 'LinkedIn',
+    'n.relight': 'Relit the face',
+    'n.rim': 'Rim light on hair and shoulders',
+    'n.catchlight': 'Added catchlights',
+    'n.undereye': 'Brightened under-eyes',
+    'n.skin_line': 'Natural skin tone',
+    'n.vignette': 'Soft vignette',
+    'n.lens_blur': '85mm-style background blur',
+  },
+};

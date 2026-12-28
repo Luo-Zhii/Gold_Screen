@@ -175,13 +175,16 @@ void main() {
 }`;
 
 export const FS_BOKEH = COMMON + `
-uniform sampler2D uTex;
+uniform sampler2D uTex, uDepthMap;
 uniform vec2 uRad;
 uniform float uDepth, uAspect;
 uniform vec4 uSubj;
 void main() {
   float k = 1.0;
-  if (uDepth > 0.5) {
+  if (uDepth > 1.5) {
+    // portrait lens: radius from the mask-distance depth map (subject 0 → far 1)
+    k = clamp(0.22 + 0.95 * texture(uDepthMap, vL).b, 0.22, 1.0);
+  } else if (uDepth > 0.5) {
     vec2 d = vec2((vL.x - uSubj.x) * uAspect, vL.y - uSubj.y);
     float r = length(d) / max(0.25, uSubj.z * uAspect * 2.0 + 0.15);
     float e = smoothstep(0.15, 0.5, abs(vL.y - 0.5));
@@ -279,9 +282,10 @@ vec4 composeBg(vec3 col, vec2 uv, float p, vec4 bb) {
 }`;
 
 const FS_FINAL = COMMON + `
-uniform sampler2D uT1, uSrcG, uSM, uGB, uBB, uMaskA, uMaskB, uCoefB;
-uniform vec2 uTexel, uFullPx, uTgt;
-uniform vec3 uSkin;
+uniform sampler2D uT1, uSrcG, uSM, uGB, uBB, uMaskA, uMaskB, uCoefB, uMaskC;
+uniform vec2 uTexel, uFullPx, uTgt, uVigC;
+uniform vec3 uSkin, uRimCol;
+uniform float uPOn, uRelEV, uRim, uFill, uVig, uVigR;
 uniform float uBOn, uSmooth, uBlem, uRed, uBright, uTone, uUnder, uShine, uEyes, uTeeth;
 uniform float uShAmt, uShR, uShThr, uBgOn, uGrainSize;
 ${PERSON_FN}
@@ -333,6 +337,14 @@ void main() {
     float tw = mA.b * uTeeth * smoothstep(0.3, 0.45, q.x) * (1.0 - smoothstep(0.12, 0.22, length(q.yz))) * (1.0 - smoothstep(-0.015, 0.0, q.y));
     q.y *= 1.0 - 0.7 * tw; q.z *= 1.0 - 0.5 * tw; q.x += 0.04 * tw * (1.0 - q.x);
   }
+  vec4 mC = uPOn > 0.5 ? texture(uMaskC, vG) : vec4(0.5, 0.0, 0.0, 0.0);
+  if (uPOn > 0.5) {
+    // virtual key light (EV in linear ≈ /2.2 in gamma), then lift nose / nasolabial shadows
+    float gk = exp2(uRelEV * (mC.r - 0.5) * 2.0 / 2.2);
+    q.x *= gk; q.yz *= gk;
+    float f = mC.a * uFill * max(skin, 0.5);
+    q.x += f * max(0.0, uSkin.x - 0.02 - q.x) * 0.5;
+  }
   float p = 1.0;
   if (uBgOn > 0.5) p = personAt(uSrcG, vL, vG);
   float det = lum - bl;
@@ -341,7 +353,14 @@ void main() {
   q.x += clamp(det * amt * 1.6, -0.06, 0.06);
   vec3 col = clamp(fromYCC(q), 0.0, 1.0);
   vec4 cb = uBgOn > 0.5 ? composeBg(col, vG, p, texture(uBB, vG)) : vec4(col, 1.0);
-  col = applyLook(clamp(cb.rgb, 0.0, 1.0), skin * p, vG * uFullPx / uGrainSize);
+  vec3 cr = clamp(cb.rgb, 0.0, 1.0);
+  if (uRim > 0.0) cr = 1.0 - (1.0 - cr) * (1.0 - uRim * mC.g * p * uRimCol);
+  col = applyLook(cr, skin * p, vG * uFullPx / uGrainSize);
+  if (uVig > 0.0) {
+    vec2 dv = (vG - uVigC) * vec2(uAspect, 1.0);
+    float rv = length(dv) / (uVigR * max(uAspect, 1.0));
+    col *= 1.0 - uVig * smoothstep(0.35, 1.15, rv);
+  }
   col += (hash12(gl_FragCoord.xy + 17.0) - 0.5) / 255.0;
   o = vec4(clamp(col, 0.0, 1.0), cb.a);
 }`;
@@ -504,6 +523,7 @@ export class GLRenderer {
         this.static.coefB = this.tex(P.mw, P.mh, 'f16', P.coefB);
         this.static.ver = P.maskVer;
       }
+      this.ensurePortrait(P);
       return;
     }
     this.freeStatic();
@@ -514,14 +534,26 @@ export class GLRenderer {
       maskA: this.tex(P.mw, P.mh, 'u8', P.maskA),
       maskB: this.tex(P.mw, P.mh, 'u8', P.maskB),
       lut: this.tex(LUT_N, 1, 'f16', null),
+      maskC: null, pref: null,
     };
+    this.ensurePortrait(P);
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  // Portrait maps (relight / rim / lens depth / fill); re-uploaded when P.portrait is rebuilt.
+  ensurePortrait(P) {
+    const S = this.static, PT = P.portrait && P.portrait.C ? P.portrait : null;
+    if (S.pref === PT) return;
+    if (S.maskC) this.gl.deleteTexture(S.maskC);
+    S.maskC = PT ? this.tex(P.mw, P.mh, 'u8', PT.C) : null;
+    S.pref = PT;
+    if (this.cache) { this.freeTarget(this.cache.BB); this.cache.BB = null; }
   }
 
   freeStatic() {
     if (!this.static) return;
     const gl = this.gl;
-    for (const k of ['coefA', 'coefB', 'maskA', 'maskB', 'lut']) gl.deleteTexture(this.static[k]);
+    for (const k of ['coefA', 'coefB', 'maskA', 'maskB', 'lut', 'maskC']) if (this.static[k]) gl.deleteTexture(this.static[k]);
     this.static = null;
     if (this.bgImg) { gl.deleteTexture(this.bgImg.tex); this.bgImg = null; }
   }
@@ -637,7 +669,7 @@ export class GLRenderer {
       const bk = this.target(bw, bh, F);
       this.draw('bokeh', bk, [0, 0, bw, bh], {
         uRad: [rpx / bw, rpx / bh], uDepth: U.bgDepth, uAspect: U.aspect, uSubj: U.subj,
-      }, { uTex: prep.tex });
+      }, { uTex: prep.tex, uDepthMap: S.maskC || S.maskB });
       // light smoothing of tap noise
       this.draw('gauss', prep, [0, 0, bw, bh], { uDir: [0.8 / bw, 0] }, { uTex: bk.tex });
       c.BB = bk;
@@ -658,6 +690,8 @@ export class GLRenderer {
       uBgMode: U.bgMode, uShadow: U.shadow, uHasImg: U.hasImg, uAspect: U.aspect,
       uBgCol: U.bgCol, uBgCol2: U.bgCol2, uMatch: U.match, uSubj: U.subj, uImgXf: U.imgXf,
       uSat: U.sat, uSkinProt: U.skinProt, uBW: U.bw, uGrain: U.grain, uGrainSize: U.grainSize, uVib: U.vib,
+      uPOn: U.pOn, uRelEV: U.relEV, uRim: U.rim, uRimCol: U.rimCol, uFill: U.fill,
+      uVig: U.vig, uVigC: U.vigC, uVigR: U.vigR,
     };
   }
 
@@ -679,6 +713,7 @@ export class GLRenderer {
     const texBase = {
       uSM: c.SM ? c.SM.tex : dummy, uGB: c.GB ? c.GB.tex : dummy, uBB: c.BB ? c.BB.tex : dummy,
       uMaskA: S.maskA, uMaskB: S.maskB, uCoefB: S.coefB, uLut: S.lut, uBgImg: imgTex || dummy,
+      uMaskC: S.maskC || S.maskB,
     };
     const out = makeCanvas(outW, outH);
     const og = U.bgMode === 7 ? out.getContext('2d') : ctx2d(out, false);

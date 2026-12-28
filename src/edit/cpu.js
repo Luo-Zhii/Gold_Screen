@@ -52,12 +52,13 @@ function personAt(P, g, u, v) {
 }
 
 // Mirror of BG_FN in gl.js. Returns alpha; writes col in place.
-function composeBg(U, col, u, v, p, bb, bbA, img) {
+// dk: lens-depth weight (portrait lens blur), 1 otherwise.
+function composeBg(U, col, u, v, p, bb, bbA, img, dk = 1) {
   const m = U.bgMode;
   if (!m) return 1;
   const bgw = 1 - p;
   if (m === 1 || m === 2) {
-    const k = bgw * smoothstep(0.02, 0.2, bbA);
+    const k = bgw * smoothstep(0.02, 0.2, bbA) * dk;
     for (let c = 0; c < 3; c++) col[c] += (bb[c] - col[c]) * k;
     return 1;
   }
@@ -189,6 +190,8 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
   const tg = U.tgt, sk = U.skinYCC;
   const tl = Math.max(Math.hypot(tg[0], tg[1]), 1e-3);
   const skl = Math.max(Math.hypot(sk[1], sk[2]), 0.02);
+  const PC = U.pOn && P.portrait ? P.portrait.C : null;
+  const vigN = U.vigR * Math.max(U.aspect, 1);
   t0 = performance.now();
   for (let y = 0; y < h; y++) {
     const v = (y + 0.5) / h;
@@ -237,6 +240,17 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
           * (1 - smoothstep(0.12, 0.22, Math.hypot(q[1], q[2]))) * (1 - smoothstep(-0.015, 0, q[1]));
         q[1] *= 1 - 0.7 * tw; q[2] *= 1 - 0.5 * tw; q[0] += 0.04 * tw * (1 - q[0]);
       }
+      let mcG = 0, mcB = 0;
+      if (PC) {
+        const mcR = sampleBilinear(PC, P.mw, P.mh, 4, 0, u, v) / 255;
+        mcG = sampleBilinear(PC, P.mw, P.mh, 4, 1, u, v) / 255;
+        mcB = sampleBilinear(PC, P.mw, P.mh, 4, 2, u, v) / 255;
+        const mcA = sampleBilinear(PC, P.mw, P.mh, 4, 3, u, v) / 255;
+        const gk = Math.pow(2, U.relEV * (mcR - 0.5) * 2 / 2.2);
+        q[0] *= gk; q[1] *= gk; q[2] *= gk;
+        const f = mcA * U.fill * Math.max(skin, 0.5);
+        q[0] += f * Math.max(0, sk[0] - 0.02 - q[0]) * 0.5;
+      }
       let p = 1;
       if (U.bgOn) p = personAt(P, lumaOf(src[i * 4] / 255, src[i * 4 + 1] / 255, src[i * 4 + 2] / 255), u, v);
       const det = lum - bl;
@@ -248,9 +262,13 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
         const bb = BB ? [0, 1, 2].map((ch) => sampleBilinear(BB, bbW, bbH, 3, ch, u, v)) : col;
         const bbA = BA ? sampleBilinear(BA, bbW, bbH, 1, 0, u, v) : 0;
         const im = imgPx ? [imgPx[i * 4] / 255, imgPx[i * 4 + 1] / 255, imgPx[i * 4 + 2] / 255] : null;
-        alpha = composeBg(U, col, u, v, p, bb, bbA, im);
+        alpha = composeBg(U, col, u, v, p, bb, bbA, im, U.bgDepth === 2 && PC ? clamp(0.35 + 0.9 * mcB, 0, 1) : 1);
       }
       col = col.map((z) => clamp(z, 0, 1));
+      if (U.rim > 0 && mcG > 0) {
+        const rw = U.rim * mcG * p;
+        for (let ch = 0; ch < 3; ch++) col[ch] = 1 - (1 - col[ch]) * (1 - rw * U.rimCol[ch]);
+      }
       vibrance(col, U.vib, skin * p);
       const pre = col.slice();
       if (U.bw) {
@@ -273,6 +291,11 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
         const L = lumaOf(col[0], col[1], col[2]);
         const a = gn * U.grain * (0.25 + 3 * L * (1 - L));
         col[0] += a; col[1] += a; col[2] += a;
+      }
+      if (U.vig > 0) {
+        const rv = Math.hypot((u - U.vigC[0]) * U.aspect, v - U.vigC[1]) / vigN;
+        const kv = 1 - U.vig * smoothstep(0.35, 1.15, rv);
+        col[0] *= kv; col[1] *= kv; col[2] *= kv;
       }
       const dth = (hash12(x + 17, y + 17) - 0.5) / 255;
       od[i * 4] = clamp(col[0] + dth, 0, 1) * 255;
