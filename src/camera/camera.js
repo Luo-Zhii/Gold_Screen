@@ -54,6 +54,7 @@ export class Camera {
     this.audioTrack = stream.getAudioTracks()[0] || null;
     const track = this.track;
     try { this.caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (_) { this.caps = {}; }
+    this.fastOn = false; this.fastIso = 0; this.fastEt = 0;
     this.imageCapture = null;
     if (hasIC && purpose === 'photo') { try { this.imageCapture = new window.ImageCapture(track); } catch (_) { /* */ } }
     this.video.srcObject = stream;
@@ -96,12 +97,36 @@ export class Camera {
       focusMode: c.focusMode && c.focusMode.includes('single-shot') ? 'single-shot' : undefined,
       exposureMode: c.exposureMode && c.exposureMode.includes('continuous') ? 'continuous' : undefined,
     });
+    if (ok && c.exposureMode && c.exposureMode.includes('continuous')) this.fastOn = false; // chạm đo sáng trả về tự động
     if (ok && c.focusMode && c.focusMode.includes('continuous')) setTimeout(() => this._apply({ focusMode: 'continuous' }), 4000);
     return ok;
   }
 
   get hasTorch() { return !!this.caps.torch; }
   async setTorch(on) { return this.hasTorch ? this._apply({ torch: !!on }) : false; }
+
+  /**
+   * Thiếu sáng, phơi sáng tự động của Chrome kéo dài tới ~60 ms/khung ⇒ chỉ ~10 fps, khung ngắm giật + nhoè
+   * (đo trên Galaxy A14 28/12: tự động 10.5 fps; tay 1/30 s + ISO 800–1600 ⇒ 28.5 fps).
+   * Bật phơi sáng tay thời gian ngắn, ISO do camera-screen tự chỉnh theo độ sáng đo được.
+   * exposureTime theo đơn vị 100 µs (330 = 33 ms).
+   */
+  get canFastExposure() {
+    const c = this.caps;
+    return !!(c.exposureMode && c.exposureMode.includes('manual') && c.exposureTime && c.iso);
+  }
+  async setFastExposure(iso, et = 330) {
+    const c = this.caps;
+    this.fastIso = Math.max(c.iso.min, Math.min(c.iso.max, iso));
+    this.fastEt = Math.max(c.exposureTime.min, Math.min(c.exposureTime.max, et));
+    const ok = await this._apply({ exposureMode: 'manual', exposureTime: this.fastEt, iso: Math.round(this.fastIso) });
+    this.fastOn = ok;
+    return ok;
+  }
+  async setAutoExposure() {
+    this.fastOn = false;
+    return this._apply({ exposureMode: 'continuous' });
+  }
 
   get hasExposureComp() { return !!this.caps.exposureCompensation; }
   async setExposureComp(v) {

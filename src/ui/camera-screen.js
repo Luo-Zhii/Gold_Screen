@@ -7,7 +7,7 @@ import { sensors, needsPermission, requestPermission } from '../camera/sensors.j
 import { captureNight, nightFrameCount } from '../camera/night.js';
 import { orientPhoto } from '../camera/orient.js';
 import { VoiceCommands, voiceSupported } from '../camera/voice.js';
-import { grab, exposure, sharpness, globalShift, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
+import { grab, grabAsync, exposure, sharpness, globalShift, saliency, lines, skyness, edgeClutter, colorStats } from '../analysis/frame.js';
 import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
 import { features, evaluate, GuideKeeper } from '../analysis/composition.js';
@@ -212,9 +212,74 @@ export class CameraScreen {
     this._syncButtons();
   }
 
+  /** Giữ khung ngắm mượt khi thiếu sáng: thấy camera < 20 fps thì chuyển phơi sáng nhanh + tự chỉnh ISO. */
+  _fpsGuard(now, exp) {
+    const cam = this.cam;
+    if (!cam.canFastExposure || this.busy || this._fastBusy || !exp) return;
+    const done = () => { this._fastBusy = false; this._fastAt = performance.now(); };
+    if (!cam.fastOn) {
+      if (now - (this._fastOffAt || 0) < 10000) return; // vừa trả về tự động thì đợi, tránh bật/tắt liên tục
+      if (this.fps.fps && this.fps.fps < 20) {
+        this._slowCam = this._slowCam || now;
+        if (now - this._slowCam > 1500) {
+          this._slowCam = 0;
+          this._fastTarget = clamp(exp.mean, 0.32, 0.5); // giữ độ sáng như lúc tự động
+          this._fastBusy = true;
+          cam.setFastExposure(800).then(done, done);
+        }
+      } else this._slowCam = 0;
+      return;
+    }
+    if (now - (this._fastAt || 0) < 350) return; // chờ khung mới theo thông số vừa đặt
+    const ratio = (this._fastTarget || 0.42) / Math.max(0.02, exp.mean);
+    const isoMin = cam.caps.iso.min, isoMax = cam.caps.iso.max;
+    // đủ sáng (ISO đã thấp nhất mà vẫn sáng hơn mục tiêu) ⇒ trả lại cho camera tự lo
+    if (cam.fastIso <= isoMin * 1.05 && ratio < 0.8) {
+      this._fastBusy = true; this._fastOffAt = now;
+      cam.setAutoExposure().then(done, done);
+      return;
+    }
+    if (Math.abs(Math.log(ratio)) < 0.12) return;
+    let iso = cam.fastIso * Math.pow(ratio, 0.7), et = cam.fastEt || 330;
+    if (iso > isoMax && et < 500) { et = 500; iso = iso * (330 / 500); } // rất tối: chấp nhận 20 fps
+    else if (iso < isoMax * 0.5 && et > 330) { et = 330; iso = iso * (500 / 330); }
+    this._fastBusy = true;
+    cam.setFastExposure(iso, et).then(done, done);
+  }
+
+  /** Giải thích ngắn kiểu lưới vừa chọn — học dần bố cục ngay khi chụp. */
+  _teachGuide(g) {
+    if (!g || !settings.showGuide || this.recording) return;
+    const k = g.type;
+    if (k === this._taughtType) return;
+    this._taughtType = k;
+    const seen = settings.taught || {};
+    if ((seen[k] || 0) >= 3) return;
+    const vi = {
+      thirds: 'Lưới 1/3: đặt mắt hoặc chủ thể vào 1 trong 4 giao điểm — ảnh có chiều sâu hơn đặt chính giữa',
+      phi: 'Lưới tỉ lệ vàng: giống 1/3 nhưng gần tâm hơn — hợp khi chủ thể lớn hoặc chụp gần',
+      center: 'Đặt chính giữa: dùng khi cảnh đối xứng hoặc người nhìn thẳng vào máy',
+      spiral: 'Xoắn ốc vàng: để mắt người xem trôi theo đường cong về điểm chính',
+      horizon: 'Đường chân trời ở 1/3: trời đẹp thì để đất 1/3, đất đẹp thì để trời 1/3 — đừng cắt đôi ảnh',
+      triangle: 'Tam giác: xếp chủ thể theo đường chéo cho ảnh động hơn',
+    };
+    const en = {
+      thirds: 'Rule of thirds: put the eyes or subject on one of the 4 crossings — more depth than dead centre',
+      phi: 'Golden grid: like thirds but closer to centre — good for big or close subjects',
+      center: 'Centre: use it for symmetry or someone looking straight at you',
+      spiral: 'Golden spiral: lets the eye flow along the curve to the main point',
+      horizon: 'Horizon on a third: nice sky → 1/3 land, nice land → 1/3 sky — never cut the photo in half',
+      triangle: 'Triangle: arrange subjects along a diagonal for a livelier shot',
+    };
+    const msg = (getLang() === 'en' ? en : vi)[k];
+    if (!msg) return;
+    seen[k] = (seen[k] || 0) + 1; settings.taught = seen;
+    toast(msg, 4200);
+  }
+
   _smileOn() {
     if (this.smileMuted || this.mode === 'video' || !this.A.faces || !this.A.faces.length) return false;
-    return !!(settings.smileShot || settings.timer > 0 || (this.cam.facing === 'user' && this.A.faces.length >= 2));
+    return !!settings.smileShot;
   }
 
   // ------------------------------------------------------------ chế độ phụ (lưới Thêm)
@@ -321,8 +386,9 @@ export class CameraScreen {
     this.crop = w ? centerCrop(w, h, W / H) : { x: 0, y: 0, w: 1, h: 1 };
     this.overlay.resize();
     // canvas hiệu ứng: theo vùng cắt, cạnh dài ≤ 1280 (iOS 960) để vừa quay video
-    const maxSide = isIOS ? 960 : 1280;
     const cw = w * this.crop.w, ch = h * this.crop.h;
+    const screenSide = Math.max(W, H) * Math.min(window.devicePixelRatio || 1, 3);
+    const maxSide = Math.min(isIOS ? 1280 : 1920, Math.max(960, Math.round(screenSide)));
     const s = Math.min(1, maxSide / Math.max(cw || 1, ch || 1));
     this.fx.width = Math.max(2, Math.round(cw * s / 2) * 2);
     this.fx.height = Math.max(2, Math.round(ch * s / 2) * 2);
@@ -353,6 +419,7 @@ export class CameraScreen {
   }
 
   _needFx() {
+    if (this._fxSlow && !this.recording) return false;
     return settings.liveBeauty !== 'off' || (this.mode === 'portrait' && liveSupportsLook()) || settings.slim || this._nightOn();
   }
   /** Một tay: nút chụp to, cụm nút dời về phía tay cầm (đoán từ các lần chạm gần nhất). */
@@ -383,8 +450,8 @@ export class CameraScreen {
     const { w, h } = this.cam.size;
     if (!this._lastDims || this._lastDims !== w + 'x' + h) { this._lastDims = w + 'x' + h; this._layout(); }
     this._render(now);
-    // phân tích ~10 fps (6 fps khi pin yếu / máy chậm)
-    const interval = power.low || this.fps.fps < 18 ? 160 : 100;
+    // phân tích ~6 fps (4 fps khi pin yếu / máy chậm) — khung ngắm (video gốc) không phụ thuộc nhịp này
+    const interval = power.low || this.fps.fps < 18 ? 250 : 160;
     if (now - (this._lastAna || 0) >= interval) { this._lastAna = now; this._analyze(now); }
   }
 
@@ -392,6 +459,11 @@ export class CameraScreen {
   _render(now) {
     const fxOn = this._needFx() && liveSupported();
     const decoOn = hasDeco(this.deco);
+    // đo nhịp khi đang vẽ qua canvas: < 20 fps liên tục 2 s ⇒ tắt hiệu ứng trực tiếp cho phiên này
+    if (fxOn && !this.recording) {
+      if (this.fps.fps && this.fps.fps < 20) { this._slowSince = this._slowSince || now; if (now - this._slowSince > 2000) { this._fxSlow = true; this._slowSince = 0; } }
+      else this._slowSince = 0;
+    }
     const useCanvas = fxOn || decoOn || (this.recording && this.recording.canvas);
     this.fx.hidden = !useCanvas;
     this.video.style.visibility = useCanvas ? 'hidden' : 'visible';
@@ -442,14 +514,22 @@ export class CameraScreen {
   }
 
   async _analyze(now) {
+    if (this._anaBusy) return; // lượt trước chưa xong thì bỏ lượt này, không dồn hàng
+    this._anaBusy = true;
+    try { await this._analyzeInner(now); } finally { this._anaBusy = false; }
+  }
+
+  async _analyzeInner(now) {
     const v = this.video;
-    const fr = grab(v, this.crop, this.mode === 'portrait' ? 256 : 128);
+    const fr = await grabAsync(v, this.crop, this.mode === 'portrait' ? 256 : 128);
+    if (!fr || !this.running) return;
     this._lastFrame = fr;
     const A = this.A;
     A.facing = this.cam.facing;
     A.sensors = sensors;
     const faceBox = A.faces && A.faces[0] ? A.faces[0].box : null;
     A.exp = exposure(fr, faceBox);
+    this._fpsGuard(now, A.exp);
     A.sharp = sharpness(fr.luma, fr.w, fr.h);
     // rung từ ảnh khi không có cảm biến
     if (this.prevLuma && this.prevLuma.length === fr.luma.length) {
@@ -513,6 +593,7 @@ export class CameraScreen {
       res.tips = res.tips.filter((x) => x.key !== 'g.dark');
     }
     res.guide = this.keeper.guide(res.guide, now);
+    this._teachGuide(res.guide);
     // dáng mẫu
     if (this.pose) {
       this.poseRes = matchPose(A.poses, this.pose, this.cam.mirror, this.poseRes ? this.poseRes.flip : null);
@@ -549,7 +630,7 @@ export class CameraScreen {
       else this.smileSince = 0;
     }
     // giơ tay để hẹn giờ (cổ tay cao hơn đầu ~0.8 s)
-    if (this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) {
+    if (settings.autoShot && this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) {
       const up = A.poses.some((p) => (p[15].v > 0.6 && p[15].y < p[0].y - 0.05) || (p[16].v > 0.6 && p[16].y < p[0].y - 0.05));
       if (up) { if (!this.handUpSince) this.handUpSince = now; else if (now - this.handUpSince > 800 && now - this.lastShot > 4000) { this.handUpSince = 0; this._timerShot(3); } }
       else this.handUpSince = 0;

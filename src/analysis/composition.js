@@ -533,11 +533,12 @@ export function rotateFeatures(A, deg, aspect) {
 
 /** Lưới đang vẽ: chỉ đổi khi lưới mới ổn định > 1 s (tránh nhảy). */
 export class GuideKeeper {
-  constructor() { this.cur = null; this.cand = null; this.since = 0; this.tip = null; this.tipSince = 0; }
+  constructor() { this.cur = null; this.cand = null; this.since = 0; this.curSince = 0; this.tip = null; this.tipSince = 0; }
   guide(g, now = performance.now()) {
-    if (!this.cur || (g.type === this.cur.type && g.orient === this.cur.orient)) { this.cur = g; this.cand = null; return g; }
+    if (!this.cur) { this.cur = g; this.curSince = now; this.cand = null; return g; }
+    if (g.type === this.cur.type && g.orient === this.cur.orient) { this.cur = g; this.cand = null; return g; }
     if (!this.cand || this.cand.type !== g.type || this.cand.orient !== g.orient) { this.cand = g; this.since = now; }
-    if (now - this.since > 1000) { this.cur = g; this.cand = null; return g; }
+    if (now - this.since > 2500 && now - this.curSince > 5000) { this.cur = g; this.curSince = now; this.cand = null; return g; }
     return { ...this.cur, target: g.type === this.cur.type ? g.target : this.cur.target, horizonY: g.horizonY ?? this.cur.horizonY };
   }
   /** Giữ một gợi ý ít nhất 1.2 s trừ khi đã hết. */

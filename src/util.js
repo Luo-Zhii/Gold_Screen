@@ -113,17 +113,27 @@ export function rotatedInnerScale(w, h, deg) {
   return Math.min(w / (w * c + h * s), h / (w * s + h * c));
 }
 
-export function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (_) { /* */ } }
+/** Cầu nối khi chạy trong app Android (android/…/MainActivity.java), null khi chạy trên trình duyệt. */
+export const native = typeof window !== 'undefined' && window.KVNative ? window.KVNative : null;
+
+export function vibrate(p) {
+  try {
+    if (native) { native.vibrate(Array.isArray(p) ? p.reduce((a, b, i) => (i % 2 ? a : a + b), 0) : (p | 0) || 20); return; }
+    navigator.vibrate && navigator.vibrate(p);
+  } catch (_) { /* */ }
+}
 
 let voices = [];
 function loadVoices() { try { voices = window.speechSynthesis.getVoices() || []; } catch (_) { /* */ } }
 if (window.speechSynthesis) { loadVoices(); window.speechSynthesis.onvoiceschanged = loadVoices; }
 export function canSpeak(lang = 'vi') {
+  if (native) { try { return native.canSpeak(lang); } catch (_) { return false; } }
   if (!window.speechSynthesis) return false;
   if (!voices.length) loadVoices();
   return voices.some((x) => x.lang && x.lang.toLowerCase().startsWith(lang));
 }
 export function speak(text, lang = 'vi') {
+  if (native) { try { return !!text && native.speak(String(text), lang); } catch (_) { return false; } }
   try {
     const ss = window.speechSynthesis;
     if (!ss || !text) return false;
@@ -140,7 +150,22 @@ export function speak(text, lang = 'vi') {
   } catch (_) { return false; }
 }
 
+/** Gửi blob sang app Android theo từng khúc base64; action 'save' | 'share'. */
+async function nativeSend(blob, name, action, title = '') {
+  const id = native.begin(name, blob.type || 'application/octet-stream');
+  if (!id) return false;
+  const CH = 3 * 256 * 1024; // bội số của 3 ⇒ base64 từng khúc ghép lại vẫn đúng
+  for (let off = 0; off < blob.size; off += CH) {
+    const buf = new Uint8Array(await blob.slice(off, off + CH).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    if (!native.append(id, btoa(bin))) return false;
+  }
+  return native.finish(id, action, title || '') === 'ok';
+}
+
 export function download(blob, name) {
+  if (native) { return nativeSend(blob, name, 'save'); }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name; a.rel = 'noopener';
@@ -153,6 +178,7 @@ export function download(blob, name) {
  * hãng máy) — toBlob/convertToBlob chỉ ghi pixel. takenAt: giữ ngày chụp ở lastModified của tệp.
  */
 export async function shareOrDownload(blob, name, title, { takenAt = null } = {}) {
+  if (native) { return (await nativeSend(blob, name, 'share', title)) ? 'shared' : 'error'; }
   const file = new File([blob], name, { type: blob.type, lastModified: takenAt || Date.now() });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }

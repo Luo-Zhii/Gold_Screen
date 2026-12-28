@@ -1,9 +1,9 @@
 // Cài đặt (localStorage) + thư viện ảnh/video (IndexedDB). Không gửi gì lên mạng.
 const DEFAULTS = {
-  autoShot: true, timer: 0, voice: false, haptics: true, showGuide: true,
+  autoShot: false, timer: 0, voice: false, haptics: true, showGuide: true,
   tone: 'natural', strength: 0.7, beauty: 'natural', slim: false, bg: 'none', bgAmount: 0.6,
   night: 'auto', aspect: 'full', facing: 'environment', onboarded: false,
-  liveBeauty: 'natural', liveTone: 'natural', frame: null, arSticker: null, place: '',
+  liveBeauty: 'off', liveTone: 'natural', frame: null, arSticker: null, place: '',
   // tiện ích
   oneHand: false, handSide: 'right', smileShot: false, voiceCmd: false,
   watermark: false, watermarkText: '', keepDate: true, challenge: null, geoOk: false,
@@ -20,6 +20,8 @@ export const settings = new Proxy({}, {
 function load() {
   if (cache) return;
   try { cache = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { cache = {}; }
+  // v2 (28/12): bỏ giá trị cũ của tự chụp + làm đẹp trực tiếp để mặc định mới có hiệu lực
+  if ((cache._v || 1) < 2) { delete cache.autoShot; delete cache.liveBeauty; cache._v = 2; try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch (_) { /* */ } }
 }
 
 // ---------------- IndexedDB ----------------

@@ -10,13 +10,33 @@ export function grab(src, rect, maxSide = 128) {
   const sw = w * r.w, sh = h * r.h;
   const s = maxSide / Math.max(sw, sh);
   const W = Math.max(8, Math.round(sw * s)), H = Math.max(8, Math.round(sh * s));
-  if (!grabCanvas) { grabCanvas = makeCanvas(W, H); grabCtx = ctx2d(grabCanvas, true); }
+  if (!grabCanvas) { grabCanvas = makeCanvas(W, H); grabCtx = ctx2d(grabCanvas, false); }
   if (grabCanvas.width !== W || grabCanvas.height !== H) { grabCanvas.width = W; grabCanvas.height = H; }
   grabCtx.drawImage(src, r.x * w, r.y * h, sw, sh, 0, 0, W, H);
   const rgba = grabCtx.getImageData(0, 0, W, H).data;
   const luma = new Float32Array(W * H);
   for (let i = 0, j = 0; i < luma.length; i++, j += 4) luma[i] = (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255;
   return { w: W, h: H, rgba, luma };
+}
+
+/**
+ * Như grab() nhưng thu nhỏ khung video bằng createImageBitmap (chạy nền/GPU) trước khi đọc điểm ảnh.
+ * drawImage(video) thẳng vào canvas 2D rất chậm trên Android WebView (~200 ms/lần với khung 1440×1920,
+ * làm đứng cả khung ngắm) — đo bằng profiler trên Galaxy A14 ngày 28/12.
+ */
+export async function grabAsync(src, rect, maxSide = 128) {
+  const isVideo = typeof HTMLVideoElement !== 'undefined' && src instanceof HTMLVideoElement;
+  if (!isVideo || typeof createImageBitmap !== 'function') return grab(src, rect, maxSide);
+  const { w, h } = srcSize(src);
+  if (!w || !h) return null;
+  const r = rect || { x: 0, y: 0, w: 1, h: 1 };
+  const sw = w * r.w, sh = h * r.h;
+  const s = maxSide / Math.max(sw, sh);
+  let bmp;
+  try {
+    bmp = await createImageBitmap(src, r.x * w, r.y * h, sw, sh, { resizeWidth: Math.max(8, Math.round(sw * s)), resizeHeight: Math.max(8, Math.round(sh * s)), resizeQuality: 'low' });
+  } catch (_) { return grab(src, rect, maxSide); }
+  try { return grab(bmp, null, maxSide); } finally { bmp.close && bmp.close(); }
 }
 
 /** Thống kê phơi sáng. faceBox (chuẩn hoá) tuỳ chọn để đo ngược sáng/mặt tối. */
