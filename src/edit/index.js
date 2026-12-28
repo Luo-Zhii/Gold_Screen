@@ -7,6 +7,7 @@ import { analyzePortrait, drawCatchlights, portraitK, PRESET, PORTRAIT_PRESETS, 
 import { TONES } from './tones.js';
 import { fitSize, freeCanvas, abortError, throwIfAborted, readRGBA, lumaOf } from './util.js';
 import { paintStrokes, composeMask, subjectCoefs, subjectBox, evalSubject, maskFrac } from './subject.js';
+import { applyFly } from './masks.js';
 
 export { TONES, NOTE_KEYS, BEAUTY_LEVELS, BG_MODES, PORTRAIT_PRESETS, portraitPresetSwatch };
 export { liveSupported, liveSupportsLook, createLiveRenderer } from './live.js';
@@ -161,6 +162,7 @@ class EditSession {
     paintStrokes(P.subjEdit, P.mw, P.mh, strokes);
     const M = composeMask(P.subjAuto, P.subjEdit);
     P.coefB = subjectCoefs(M, P.guideM, P.mw, P.mh);
+    applyFly(P.coefB, P.flyF);
     P.subjBox = subjectBox(M, P.mw, P.mh) || P.subjBox;
     P.maskVer++;
     P.hasSubjectMask = maskFrac(M) > 0.003;

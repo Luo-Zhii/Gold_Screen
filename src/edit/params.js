@@ -5,7 +5,7 @@ import { PRESET, normPortrait, portraitK, skinLineTarget, presetLook } from './p
 
 export const NOTE_KEYS = ['wb', 'exposure', 'highlights', 'shadows', 'dehaze', 'vibrance', 'sharpen', 'denoise', 'glare',
   'skin_smooth', 'blemish', 'skin_brighten', 'skin_tone', 'eyes', 'teeth', 'shine', 'bg_blur', 'bg',
-  'relight', 'rim', 'catchlight', 'undereye', 'skin_line', 'vignette', 'lens_blur'];
+  'relight', 'rim', 'catchlight', 'undereye', 'skin_line', 'vignette', 'lens_blur', 'flyaway'];
 
 export const BEAUTY_LEVELS = ['off', 'natural', 'medium', 'strong'];
 export const BEAUTY_LV = { off: 0, natural: 0.55, light: 0.55, medium: 1, strong: 1.3 };
@@ -226,6 +226,7 @@ export function buildUniforms(P, o0, rw, rh, bgInfo) {
   }
   return {
     ...pu,
+    fly: flyAmount(P, o, lv, pp),
     wb, expo: Math.pow(2, ev), faceEV: P.faceEV * K.loc,
     ltmAmt: K.loc, ltmMid: P.logKey0 + ev, ltmH0: P.ltm.h0, ltmKh: P.ltm.kh, ltmS0: P.ltm.s0, ltmKs: P.ltm.ks,
     hazeA: P.haze.A, hazeK: P.haze.on ? K.haze : 0, hazeTmin: P.haze.tmin,
@@ -246,6 +247,13 @@ export function buildUniforms(P, o0, rw, rh, bgInfo) {
     bw: look.bw, bwMix: look.bwMix, grain: look.grain, grainSize: Math.max(1, Math.max(rw, rh) / 1800),
     mono: P.mono ? 1 : 0,
   };
+}
+
+// Flyaway-hair cleanup strength: portrait or beauty on, a background composite active, confident hair zone.
+function flyAmount(P, o, lv, pp) {
+  if (!P.flyF || P.maskConfidence !== 'high' || o.bg.mode === 'none' || o.bg.mode === 'bw') return 0;
+  if (!pp && !(lv > 0)) return 0;
+  return o.bg.mode === 'bokeh' || o.bg.mode === 'strong' ? 0.85 : 0.7;
 }
 
 export function notesFor(P, o) {
@@ -275,6 +283,7 @@ export function notesFor(P, o) {
     if (!allTiny && !P.mono && P.teethFaces > 0) set.add('teeth');
     if (sk && sk.shineFrac > 0.015) set.add('shine');
   }
+  if (flyAmount(P, o, lv, pp) > 0) set.add('flyaway');
   if (r.lens) set.add('lens_blur');
   else if (o.bg.mode !== 'none' && P.hasSubjectMask) set.add(o.bg.mode === 'bokeh' || o.bg.mode === 'strong' ? 'bg_blur' : 'bg');
   if (pp) {

@@ -44,11 +44,12 @@ function downscale3(src, w, h, dw, dh) {
   return out;
 }
 
-function personAt(P, g, u, v) {
+function personAt(P, g, u, v, fly = 0) {
   const A = sampleBilinear(P.coefB, P.mw, P.mh, 4, 0, u, v), B = sampleBilinear(P.coefB, P.mw, P.mh, 4, 1, u, v);
   const q = smoothstep(0.3, 0.7, clamp(A * g + B, 0, 1));
   const raw = sampleBilinear(P.coefB, P.mw, P.mh, 4, 2, u, v);
-  return clamp(q, smoothstep(0.85, 1, raw), smoothstep(0, 0.3, raw));
+  const f = fly > 0 ? fly * sampleBilinear(P.coefB, P.mw, P.mh, 4, 3, u, v) : 0;
+  return clamp(q, smoothstep(0.85, 1, raw), smoothstep(0, 0.3, raw)) * (1 - f);
 }
 
 // Mirror of BG_FN in gl.js. Returns alpha; writes col in place.
@@ -162,7 +163,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
     const wgt = new Float32Array(bn);
     for (let i = 0; i < bn; i++) {
       const u = ((i % bbW) + 0.5) / bbW, v = (Math.floor(i / bbW) + 0.5) / bbH;
-      wgt[i] = 1 - personAt(P, lumaOf(sb[i * 4] / 255, sb[i * 4 + 1] / 255, sb[i * 4 + 2] / 255), u, v);
+      wgt[i] = 1 - personAt(P, lumaOf(sb[i * 4] / 255, sb[i * 4 + 1] / 255, sb[i * 4 + 2] / 255), u, v, U.fly);
     }
     const r = Math.max(1, Math.round(U.bgRadius * Math.max(bbW, bbH) * 0.6));
     const blur3 = (a) => boxBlur(boxBlur(boxBlur(a, bbW, bbH, r), bbW, bbH, r), bbW, bbH, r);
@@ -252,7 +253,7 @@ export async function renderCPU(P, U, source, outW, outH, checkAbort, cap = 3.2e
         q[0] += f * Math.max(0, sk[0] - 0.02 - q[0]) * 0.5;
       }
       let p = 1;
-      if (U.bgOn) p = personAt(P, lumaOf(src[i * 4] / 255, src[i * 4 + 1] / 255, src[i * 4 + 2] / 255), u, v);
+      if (U.bgOn) p = personAt(P, lumaOf(src[i * 4] / 255, src[i * 4 + 1] / 255, src[i * 4 + 2] / 255), u, v, U.fly);
       const det = lum - bl;
       const amt = U.shAmt * smoothstep(U.shThr, U.shThr * 4, Math.abs(det)) * (1 - 0.85 * skin) * p;
       q[0] += clamp(det * amt * 1.6, -0.06, 0.06);

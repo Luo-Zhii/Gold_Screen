@@ -159,12 +159,14 @@ void main() {
 }`;
 
 const PERSON_FN = `
+uniform float uFly;
 float personAt(sampler2D srcG, vec2 lu, vec2 gu) {
   vec4 cb = texture(uCoefB, gu);
   float g = dot(texture(srcG, lu).rgb, LW);
   float q = smoothstep(0.3, 0.7, clamp(cb.x * g + cb.y, 0.0, 1.0));
   float raw = cb.z;
-  return clamp(q, smoothstep(0.85, 1.0, raw), smoothstep(0.0, 0.3, raw));
+  // cb.w: flyaway-hair zone → strands go to the background
+  return clamp(q, smoothstep(0.85, 1.0, raw), smoothstep(0.0, 0.3, raw)) * (1.0 - uFly * cb.w);
 }`;
 
 const FS_BOKEH_PREP = COMMON + `
@@ -614,7 +616,7 @@ export class GLRenderer {
 
   // Helper layers at ≤1600 px (cached per strength).
   buildHelpers(P, U, source, hw, hh, needBeauty, needBg, hkey) {
-    const bbKey = `${U.bgMode}|${U.bgRadius}|${U.bgDepth}|${P.maskVer}`;
+    const bbKey = `${U.bgMode}|${U.bgRadius}|${U.bgDepth}|${P.maskVer}|${U.fly}`;
     const gl = this.gl, S = this.static;
     let c = this.cache;
     if (!c || c.size !== `${hw}x${hh}`) {
@@ -663,7 +665,7 @@ export class GLRenderer {
       const { w: bw, h: bh } = fitSize(hw, hh, U.bgMode === 2 ? 420 : 720);
       const d0 = this.downTo(c.TH, bw, bh, F);
       const prep = this.target(bw, bh, F);
-      this.draw('bprep', prep, [0, 0, bw, bh], {}, { uTex: d0.tex, uSrcG: c.src, uCoefB: S.coefB, uMaskB: S.maskB });
+      this.draw('bprep', prep, [0, 0, bw, bh], { uFly: U.fly }, { uTex: d0.tex, uSrcG: c.src, uCoefB: S.coefB, uMaskB: S.maskB });
       c.BB = this.target(bw, bh, F);
       const rpx = U.bgRadius * Math.max(bw, bh);
       const bk = this.target(bw, bh, F);
@@ -690,7 +692,7 @@ export class GLRenderer {
       uBgMode: U.bgMode, uShadow: U.shadow, uHasImg: U.hasImg, uAspect: U.aspect,
       uBgCol: U.bgCol, uBgCol2: U.bgCol2, uMatch: U.match, uSubj: U.subj, uImgXf: U.imgXf,
       uSat: U.sat, uSkinProt: U.skinProt, uBW: U.bw, uGrain: U.grain, uGrainSize: U.grainSize, uVib: U.vib,
-      uPOn: U.pOn, uRelEV: U.relEV, uRim: U.rim, uRimCol: U.rimCol, uFill: U.fill,
+      uFly: U.fly, uPOn: U.pOn, uRelEV: U.relEV, uRim: U.rim, uRimCol: U.rimCol, uFill: U.fill,
       uVig: U.vig, uVigC: U.vigC, uVigR: U.vigR,
     };
   }

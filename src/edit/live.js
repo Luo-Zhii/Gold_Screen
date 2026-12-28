@@ -417,6 +417,8 @@ class LiveRenderer {
   }
 
   setTemporalDenoise(on) { this.tnr = !!on; }
+  /** Extra linear exposure gain (video deflicker); 1 = none. */
+  setGain(g) { this.gain = Number.isFinite(+g) && +g > 0 ? +g : 1; }
 
   setQuality(q) {
     this.quality = q === 'low' || q === 'high' ? q : 'auto';
@@ -765,7 +767,7 @@ class LiveRenderer {
       uSmooth: bp.bSmooth, uBlem: clamp(0.5 * lv, 0, 0.7), uBright: bp.bBright, uTone: clamp(0.12 * lv, 0, 0.2),
       uShine: bp.bShine, uEyes: L.eyes ? bp.bEyes : 0,
       uSlim: { v4: slim }, uSlimS: { f1: slimS }, uSlimN: slimN,
-      uWB: this.autoC.wb, uExpo: Math.pow(2, this.autoC.ev),
+      uWB: this.autoC.wb, uExpo: Math.pow(2, this.autoC.ev) * (this.gain || 1),
       uBgOn: bgOn && hasSeg ? 1 : 0, uFrame: this.frame % 1000, uGrainSize: Math.max(1, maxOut / 1800),
       uTnr: usePrev ? 0.45 : 0,
       uSat: look.sat, uShadowT: look.shadowTint, uHighT: look.highTint, uBWMix: look.bwMix,

@@ -5,7 +5,7 @@ import {
   percentiles, throwIfAborted, yieldNow, resizePlane,
 } from './util.js';
 import { objectMask, subjectCoefs, subjectBox } from './subject.js';
-import { segPlane, isPerson, isSkin, faceInfo, skinPlane, buildMaskTextures } from './masks.js';
+import { segPlane, isPerson, isSkin, faceInfo, skinPlane, buildMaskTextures, flyawayPlane, applyFly } from './masks.js';
 import { developPixel } from './develop.js';
 import { buildAutoCurve, LUT_N } from './tones.js';
 import { detectBlemishes, skinStats } from './beauty.js';
@@ -407,6 +407,9 @@ export async function analyze(source, ctx, onProgress) {
   }
   if (!subjAuto) subjAuto = new Float32Array(nm);
   const coefB = subjectCoefs(subjAuto, guideM, mw, mh);
+  // stray-hair zone only with a confident person mask
+  const flyF = maskConfidence === 'high' ? flyawayPlane(seg, mw, mh) : null;
+  applyFly(coefB, flyF);
   let palette = null;
   if (subjP) {
     const acc = [[0, 0, 0, 0], [0, 0, 0, 0]];
@@ -447,7 +450,7 @@ export async function analyze(source, ctx, onProgress) {
     hasSkin, hasPerson,
     night, glow,
     guideM, subjAuto, subjEdit: new Float32Array(nm), maskVer: 0,
-    maskConfidence, hasSubjectMask: !!maskConfidence, subjBox: subjectBox(subjAuto, mw, mh), palette,
+    maskConfidence, hasSubjectMask: !!maskConfidence, flyF, subjBox: subjectBox(subjAuto, mw, mh), palette,
     lutN: LUT_N,
   };
 }

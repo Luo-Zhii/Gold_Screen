@@ -1,0 +1,31 @@
+// Strings for the edit/video batch (flyaway note, video collage, deflicker); merged into i18n by the UI side.
+export const STRINGS = {
+  vi: {
+    'n.flyaway': 'Gọn tóc con bay',
+    'vl.auto': 'Tự chọn',
+    'vl.h2': '2 cột',
+    'vl.v2': '2 hàng',
+    'vl.h3': '3 cột',
+    'vl.v3': '3 hàng',
+    'vl.l1r2': '1 trái, 2 phải',
+    'vl.t1b2': '1 trên, 2 dưới',
+    'vl.grid4': 'Lưới 4',
+    'vc.audio_first': 'Tiếng clip đầu',
+    'vc.audio_mix': 'Trộn tiếng',
+    'v.deflicker': 'Chống nháy đèn',
+  },
+  en: {
+    'n.flyaway': 'Tidied flyaway hair',
+    'vl.auto': 'Auto',
+    'vl.h2': '2 columns',
+    'vl.v2': '2 rows',
+    'vl.h3': '3 columns',
+    'vl.v3': '3 rows',
+    'vl.l1r2': '1 left, 2 right',
+    'vl.t1b2': '1 top, 2 bottom',
+    'vl.grid4': 'Grid of 4',
+    'vc.audio_first': 'First clip audio',
+    'vc.audio_mix': 'Mix audio',
+    'v.deflicker': 'Anti-flicker',
+  },
+};

@@ -7,7 +7,7 @@ import { makeCanvas, ctx2d, freeCanvas, isIOS, clamp, toBlob } from '../util.js'
 import { grab, sharpness } from '../analysis/frame.js';
 import { pickMime, canvasStreamWithAudio, Recorder } from './recorder.js';
 import { openVideo, seekTo, frameLoop, checkSignal, abortErr, audioContext, unlockAudio } from './media.js';
-import { analyzeVideo, correctionAt, STAB_ZOOM } from './stabilize.js';
+import { analyzeVideo, correctionAt, rollScale, STAB_ZOOM } from './stabilize.js';
 
 export { unlockAudio };
 
@@ -30,6 +30,9 @@ function cssFilter(tone, strength) {
 }
 
 const even = (x) => Math.max(2, Math.round(x / 2) * 2);
+// Deflicker: EMA brightness target over media time; gain = target / measured (gamma space), clamped.
+const DEFLICKER = { strong: { tau: 0.8, clamp: 0.2 }, light: { tau: 0.3, clamp: 0.05 } };
+const FLICKER_AUTO = 0.35;
 const beautyOn = (b) => !!b && b !== 'off' && b !== 0;
 const bgOn = (bg) => !!bg && (bg.mode ? bg.mode !== 'none' : !!bg.bgBlur);
 
@@ -66,12 +69,22 @@ class Pipeline {
     this.faces = []; this.busy = false; this.gen = 0; this.n = 0;
     this.hold = null; this.holdT0 = -1;
     this.lastMap = null;
+    this.gain = 1;
   }
 
   beginClip(video, { analysis, stabilize, base }) {
     this.video = video; this.sw = video.videoWidth; this.sh = video.videoHeight;
     this.analysis = stabilize ? analysis : null;
     this.zoom = this.analysis ? STAB_ZOOM : 1;
+    // roll: one fixed extra scale per clip (no zoom pumping), only when there is roll to fix
+    const rm = this.analysis ? this.analysis.rollMax || 0 : 0;
+    this.rollS = rm > 0.002 ? rollScale(rm, this.W / this.H) : 1;
+    // deflicker: 'auto' (default) = strong when the analysis saw flicker, else light smoothing
+    const df = this.opts.deflicker === undefined ? 'auto' : this.opts.deflicker;
+    const fl = analysis && Number.isFinite(analysis.flicker) ? analysis.flicker : 0;
+    this.df = df === false ? null : df === true ? DEFLICKER.strong : fl >= FLICKER_AUTO ? DEFLICKER.strong : DEFLICKER.light;
+    this.dfT = -1; this.dfL = 0; this.gain = 1;
+    if (this.live && this.live.setGain) this.live.setGain(1);
     this.base = base;   // seconds added to media time so the face clock stays monotonic across clips
     this.gen++; this.faces = []; this.busy = false; this.n = 0;
     if (this.live) this.live.reset();
@@ -103,19 +116,46 @@ class Pipeline {
       .finally(() => { if (gen === this.gen) this.busy = false; });
   }
 
+  /** Per-frame brightness gain (gamma space) from the EMA target; called once per frame. */
+  _deflicker(t) {
+    if (!this.df) return;
+    let m = 0;
+    try {
+      const fr = grab(this.video, null, 24);
+      for (let i = 0; i < fr.luma.length; i++) m += fr.luma[i];
+      m /= fr.luma.length;
+    } catch (_) { return; }
+    if (m < 0.02) { this.gain = 1; return; }
+    const dt = t - this.dfL;
+    if (this.dfT < 0 || dt < 0 || dt > 1) this.dfT = m;
+    else this.dfT += (m - this.dfT) * (1 - Math.exp(-dt / this.df.tau));
+    this.dfL = t;
+    this.gain = clamp(this.dfT / m, 1 - this.df.clamp, 1 + this.df.clamp);
+    if (this.live && this.live.setGain) this.live.setGain(Math.pow(this.gain, 2.2));
+  }
+
   drawContent(ctx, rect, t) {
     const v = this.video;
     const rw = Math.max(2, Math.round(rect.w)), rh = Math.max(2, Math.round(rect.h));
-    const corr = this.analysis ? correctionAt(this.analysis, t) : { dx: 0, dy: 0 };
+    const corr = this.analysis ? correctionAt(this.analysis, t) : { dx: 0, dy: 0, roll: 0 };
     const crop = cropFor(this.sw, this.sh, rw / rh, this.zoom, corr);
-    this.lastMap = { crop, rect };
-    if (this.live && this.live.draw(v, { crop, outW: rw, outH: rh, timestampMs: (this.base + t) * 1000 })) {
-      ctx.drawImage(this.gl, 0, 0, rw, rh, rect.x, rect.y, rect.w, rect.h);
-      return;
-    }
+    const roll = this.rollS > 1 ? corr.roll || 0 : 0, s = this.rollS;
+    this.lastMap = { crop, rect, roll, s };
+    const rot = s > 1 || Math.abs(roll) > 1e-4;
+    let img = null, sx = 0, sy = 0, sW = rw, sH = rh;
+    if (this.live && this.live.draw(v, { crop, outW: rw, outH: rh, timestampMs: (this.base + t) * 1000 })) img = this.gl;
+    else { img = v; sx = crop.x * this.sw; sy = crop.y * this.sh; sW = crop.w * this.sw; sH = crop.h * this.sh; }
     ctx.save();
-    if (this.filter) ctx.filter = this.filter;
-    ctx.drawImage(v, crop.x * this.sw, crop.y * this.sh, crop.w * this.sw, crop.h * this.sh, rect.x, rect.y, rect.w, rect.h);
+    if (img === v) {
+      const f = (this.filter || '') + (Math.abs(this.gain - 1) > 0.002 ? ` brightness(${this.gain.toFixed(3)})` : '');
+      if (f) ctx.filter = f;
+    }
+    if (rot) {
+      ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+      ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      ctx.rotate(roll); ctx.scale(s, s);
+      ctx.drawImage(img, sx, sy, sW, sH, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
+    } else ctx.drawImage(img, sx, sy, sW, sH, rect.x, rect.y, rect.w, rect.h);
     ctx.restore();
   }
 
@@ -123,6 +163,7 @@ class Pipeline {
   frame(t) {
     const { octx: ctx, W, H } = this;
     if (this.n++ % 3 === 0) this._detect((this.base + t) * 1000);
+    this._deflicker(t);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
     const draw = (c, rect) => this.drawContent(c, rect || { x: 0, y: 0, w: W, h: H }, t);
@@ -130,7 +171,10 @@ class Pipeline {
       // map(x, y): source-normalised point (faces) -> output px, valid after drawContent ran this frame
       const map = (x, y) => {
         const m = this.lastMap; if (!m) return [x * W, y * H];
-        return [m.rect.x + ((x - m.crop.x) / m.crop.w) * m.rect.w, m.rect.y + ((y - m.crop.y) / m.crop.h) * m.rect.h];
+        const px = m.rect.x + ((x - m.crop.x) / m.crop.w) * m.rect.w, py = m.rect.y + ((y - m.crop.y) / m.crop.h) * m.rect.h;
+        if (m.s === 1 && !m.roll) return [px, py];
+        const cx = m.rect.x + m.rect.w / 2, cy = m.rect.y + m.rect.h / 2, c = Math.cos(m.roll) * m.s, sn = Math.sin(m.roll) * m.s;
+        return [cx + c * (px - cx) - sn * (py - cy), cy + sn * (px - cx) + c * (py - cy)];
       };
       try { this.opts.decorate(ctx, W, H, draw, { faces: this.faces, t, map }); } catch (e) { console.warn('[video] decorate', e); }
     } else draw(ctx);
@@ -155,7 +199,7 @@ class Pipeline {
 }
 
 // ---- audio routing per clip ----
-class ClipAudio {
+export class ClipAudio {
   constructor(actx, dest, video, src) { this.actx = actx; this.dest = dest; this.video = video; this.src = src; this.mode = 'none'; this.node = null; this.buf = null; }
 
   /** Start playback of the video with its audio going into `dest`. Video must be paused & seeked. */
@@ -225,7 +269,7 @@ function outSize(sw, sh, aspect, maxSide, zoom) {
   return a >= 1 ? { W: even(side), H: even(side / a) } : { W: even(side * a), H: even(side) };
 }
 
-function bitrate(W, H) {
+export function bitrate(W, H) {
   const px = W * H;
   return px >= 1920 * 1080 * 0.85 ? 8e6 : px >= 1280 * 720 * 0.85 ? 5e6 : px >= 640 * 480 ? 3e6 : 2e6;
 }
@@ -336,7 +380,7 @@ async function renderClips(srcs, opts = {}) {
         let recErr = null;
         rec.onerror = (e) => { recErr = e || new Error('recorder error'); };
 
-        pipe.beginClip(v, { analysis: an, stabilize: !!opts.stabilize, base });
+        pipe.beginClip(v, { analysis: an, stabilize: !!opts.stabilize, base });   // an.flicker drives deflicker 'auto'
         await seekTo(v, start, signal);
         await pipe.prime(start);
         if (pipe.holdT0 === -2) pipe.holdT0 = start;
@@ -377,7 +421,9 @@ async function renderClips(srcs, opts = {}) {
 /**
  * Re-encode one clip with stabilise/trim/tone/beauty/background/decorations. Real-time.
  * Must start from a user tap (call unlockAudio() synchronously in that tap) for audio on iOS.
- * Extra opts beyond the spec: range {start,end} (manual trim, s), faces: bool (force/skip face detection for decorate).
+ * Extra opts beyond the spec: range {start,end} (manual trim, s), faces: bool (force/skip face detection for decorate),
+ * deflicker: true | false | 'auto' (default; strong when analysis.flicker >= 0.35, else light smoothing — pass
+ * opts.analysis / stabilize / trim so an analysis exists, otherwise 'auto' = light).
  */
 export async function exportVideo(src, opts = {}) {
   return renderClips([src], { ...opts, analyses: opts.analysis ? [opts.analysis] : null });

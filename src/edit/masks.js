@@ -255,3 +255,33 @@ export function buildMaskTextures(mw, mh, W, H, faces, seg, rgba, blemishes, rel
   for (let i = 0; i < n; i++) if (skin[i] > 0.5) skinPx++;
   return { A, B, skinFrac: skinPx / n, teethFaces: teethF.length, eyeFaces: big.length };
 }
+
+/**
+ * Flyaway-hair zone at mask res (0..1): just outside the smoothed hair contour, near hair, away from
+ * body/clothes. Null when the seg has too little hair. Stored in coefB.a and used to push stray
+ * strands to the (blurred / replaced) background.
+ */
+export function flyawayPlane(seg, mw, mh) {
+  if (!seg || !seg.categories) return null;
+  const hair = segPlane(seg, (c) => c === SEG_HAIR, mw, mh);
+  let hs = 0;
+  for (let i = 0; i < hair.length; i++) hs += hair[i];
+  if (hs / hair.length < 0.002) return null;
+  const r = Math.max(2, Math.round(Math.max(mw, mh) * 0.012));
+  const smooth = boxBlur(boxBlur(hair, mw, mh, r), mw, mh, r);
+  const near = boxBlur(boxBlur(hair, mw, mh, r * 3), mw, mh, r * 3);
+  const body = boxBlur(segPlane(seg, (c) => c >= SEG_BODY && c <= SEG_OTHER, mw, mh), mw, mh, Math.max(1, r >> 1));
+  const out = new Float32Array(mw * mh);
+  let any = 0;
+  for (let i = 0; i < out.length; i++) {
+    const v = smoothstep(0.02, 0.12, near[i]) * (1 - smoothstep(0.15, 0.45, smooth[i])) * (1 - smoothstep(0.15, 0.4, body[i]));
+    out[i] = v;
+    any += v;
+  }
+  return any > out.length * 0.0005 ? out : null;
+}
+
+export function applyFly(coefB, fly) {
+  if (!fly) return;
+  for (let i = 0; i < fly.length; i++) coefB[i * 4 + 3] = fly[i];
+}
