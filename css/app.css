@@ -230,9 +230,14 @@ input[type=range] { flex: 1; min-width: 0; height: var(--tap); accent-color: var
 .act svg { color: var(--gold-2); }
 .gl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .gl-item { position: relative; aspect-ratio: 1; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.gl-item { border: 0; padding: 0; color: inherit; width: 100%; }
+.gl-item .badge.good { background: var(--gold); color: #17130a; }
 .gl-item img { width: 100%; height: 100%; object-fit: cover; }
 .gl-item .badge { position: absolute; left: 4px; bottom: 4px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); font-weight: 700; }
 .gl-item .sel { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.3); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+.gl-item .sel { display: none; }
+.selecting .gl-item .sel { display: grid; }
+.gl-item.is-sel .sel::after { content: '✓'; }
 .gl-item.is-sel .sel { background: var(--gold); border-color: var(--gold); color: #17130a; }
 .gl-item.is-sel { outline: 3px solid var(--gold); outline-offset: -3px; }
 .empty { text-align: center; color: var(--muted); padding: var(--s5); }

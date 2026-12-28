@@ -85,6 +85,8 @@ const VI = {
   // video
   'v.recording': 'Đang quay', 'v.countdown': 'Bắt đầu sau {n}', 'v.stab': 'Ổn định', 'v.saved': 'Đã lưu video',
   'v.unsupported': 'Trình duyệt này không quay được video.', 'v.merging': 'Đang ghép cảnh…',
+  'ui.collage_need2': 'Cần ít nhất 2 ảnh.', 'ui.collage_fail': 'Không đọc được đủ ảnh để ghép.',
+  'ui.about_text': 'Khung Vàng {v} — máy ảnh tự căn bố cục và tự chỉnh ảnh, chạy hoàn toàn trên máy, không gửi ảnh đi đâu. Nhận diện: MediaPipe (Apache-2.0).',
 };
 
 const EN = {
@@ -154,6 +156,8 @@ const EN = {
   'pg.female': 'Women', 'pg.male': 'Men', 'pg.couple': 'Couples', 'pg.group': 'Groups', 'pg.selfie': 'Selfie', 'pg.suggest': 'For this scene',
   'v.recording': 'Recording', 'v.countdown': 'Starting in {n}', 'v.stab': 'Stability', 'v.saved': 'Video saved',
   'v.unsupported': 'This browser cannot record video.', 'v.merging': 'Joining shots…',
+  'ui.collage_need2': 'Pick at least 2 photos.', 'ui.collage_fail': 'Could not read enough photos to combine.',
+  'ui.about_text': 'Khung Vàng {v} — a camera that frames and edits for you, fully on-device; photos never leave your phone. Detection: MediaPipe (Apache-2.0).',
 };
 
 const DICTS = { vi: VI, en: EN };

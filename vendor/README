@@ -1,0 +1,18 @@
+Thư viện bên thứ ba đóng gói sẵn (không cần mạng khi chạy)
+==========================================================
+
+mediapipe/   @mediapipe/tasks-vision 1.5.0 — Google, Apache License 2.0 (xem mediapipe/LICENSE)
+             nguồn: https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/
+             vision_bundle.cjs được nạp trong Web Worker cổ điển (src/analysis/vision-worker.js).
+             wasm/vision_wasm_internal.{js,wasm}: bản SIMD (1.5.0 không còn bản nosimd —
+             máy/trình duyệt không có WebAssembly SIMD sẽ chạy chế độ phân tích cơ bản).
+
+models/      Mô hình chính thức của MediaPipe, Apache License 2.0
+             nguồn: https://storage.googleapis.com/mediapipe-models/
+  face_landmarker.task               478 điểm mặt + blendshapes (chớp mắt, cười) + ma trận hướng mặt
+  pose_landmarker_lite.task          33 điểm cơ thể (dáng mẫu, cắt khớp, chân dung)
+  selfie_multiclass_256x256.tflite   tách nền/tóc/da/quần áo (xoá phông, làm đẹp, ghép)
+  efficientdet_lite0.tflite          nhận vật thể COCO (đoán cảnh: món ăn, thú cưng, đồ vật)
+
+Tổng ~44MB. Tải lại: bash tools/fetch-vendor.sh (FORCE=1 để ghi đè, MP_VERSION=x.y.z để đổi bản).
+Thiếu tệp nào thì app vẫn chạy: phần đó tắt, còn lại dùng phân tích ảnh thuần JS.
