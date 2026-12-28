@@ -165,7 +165,7 @@ public class NativeCam {
             g.addUseCase(videoCapture);
         } else {
             imageCapture = new ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY) // bấm là chụp như camera thường (chất lượng cao nhất mất ~3 s)
                     .setResolutionSelector(new ResolutionSelector.Builder()
                             .setAspectRatioStrategy(ars)
                             // ~12 MP như camera Samsung mặc định (gộp điểm ảnh, ít nhiễu); 50 MP làm chụp + mở ảnh chậm gấp 4

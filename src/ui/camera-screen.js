@@ -1,5 +1,5 @@
 // Màn camera: preview + phân tích realtime + một gợi ý + tự chụp + quay video có hướng dẫn.
-import { $, $$, el, clamp, centerCrop, srcSize, makeCanvas, ctx2d, vibrate, speak, power, isIOS, FpsMeter, sleep, drawToCanvas, toBlob, freeCanvas, download, stamp } from '../util.js';
+import { $, $$, el, clamp, centerCrop, srcSize, makeCanvas, ctx2d, vibrate, speak, power, isIOS, FpsMeter, sleep, drawToCanvas, toBlob, freeCanvas, download, stamp, blobToBitmap } from '../util.js';
 import { addItem as dbAdd, isQuotaError } from '../store.js';
 import { t, tr, getLang } from '../i18n.js';
 import { settings } from '../store.js';
@@ -369,7 +369,19 @@ export class CameraScreen {
     await this.start();
   }
 
+  /** Mẫu khổ ngang khi cầm máy dọc (hoặc ngược lại): đặt nguyên khung mẫu vào giữa khung 3:4 / 4:3,
+   *  không co khung ngắm thành dải ngang bé tí (đứng xa mấy cũng không lọt người ⇒ cứ bảo "lùi xa"). */
+  _fitPose(p) {
+    const a = ASPECT_VAL[p.aspect] || 0.8;
+    const portrait = window.innerHeight >= window.innerWidth;
+    if (portrait ? a <= 1 : a >= 1) return p;
+    const tgt = portrait ? '3:4' : '4:3', t = ASPECT_VAL[tgt] || (portrait ? 0.75 : 4 / 3);
+    const sx = portrait ? 1 : a / t, sy = portrait ? t / a : 1;
+    return { ...p, aspect: tgt, people: p.people.map((q) => ({ ...q, kp: q.kp.map((k) => (k ? [0.5 + (k[0] - 0.5) * sx, 0.5 + (k[1] - 0.5) * sy, ...k.slice(2)] : k)) })) };
+  }
+
   setPose(p) {
+    if (p) p = this._fitPose(p);
     this.pose = p;
     this.poseRes = null;
     if (p) { this.aspect = p.aspect; this._layout(); toast(tr(p.tips)[0] || tr(p.name)); }
@@ -649,7 +661,8 @@ export class CameraScreen {
     const thr = this.scene === 'landscape' || this.scene === 'other' ? 72 : 76;
     const blocking = tip && (tip.prio >= 40 || ['g.shake', 'g.eyes', 'g.cut_head', 'g.pan_slow'].includes(tip.key));
     const poseOk = !this.pose || (this.poseRes && this.poseRes.score >= 78);
-    const ready = res.score >= thr && !blocking && poseOk && shake < 0.35 && (!pg || pg.gate);
+    // đúng dáng mẫu ⇒ đủ (không bắt thêm điểm bố cục); không theo dáng ⇒ bố cục đạt chuẩn
+    const ready = (this.pose ? poseOk : res.score >= thr) && !blocking && shake < 0.35 && (!pg || pg.gate);
     if (ready) { if (!this.readySince) { this.readySince = now; if (settings.haptics) vibrate(25); } }
     else this.readySince = 0;
     this.ready = ready;
@@ -666,7 +679,7 @@ export class CameraScreen {
       else this.smileSince = 0;
     }
     // giơ tay để hẹn giờ (cổ tay cao hơn đầu ~0.8 s)
-    if (settings.autoShot && this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) {
+    if (settings.autoShot && !this.pose && this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) { // đang theo dáng mẫu (có dáng giơ tay) thì không hẹn giờ
       const up = A.poses.some((p) => (p[15].v > 0.6 && p[15].y < p[0].y - 0.05) || (p[16].v > 0.6 && p[16].y < p[0].y - 0.05));
       if (up) { if (!this.handUpSince) this.handUpSince = now; else if (now - this.handUpSince > 800 && now - this.lastShot > 4000) { this.handUpSince = 0; this._timerShot(3); } }
       else this.handUpSince = 0;
@@ -789,7 +802,9 @@ export class CameraScreen {
         console.info('[cap] takePhoto', Math.round(performance.now() - Tc), blob && blob.size);
         this._lastBlob = blob;
         if (blob) {
-          try { const o = await orientPhoto(blob, ref); source = o.source; if (o.turned) this._lastBlob = null; if (o.turned) console.info('takePhoto xoay', o.turned, o.how, 'exif', o.exif); }
+          // camera gốc ghi chiều ảnh đúng trong EXIF: đọc thẳng (đoán chiều bằng so khung làm ảnh selfie lật ngược 180°)
+          if (this.cam.native) { try { source = await blobToBitmap(blob); } catch (_) { source = null; } }
+          else try { const o = await orientPhoto(blob, ref); source = o.source; if (o.turned) this._lastBlob = null; if (o.turned) console.info('takePhoto xoay', o.turned, o.how, 'exif', o.exif); }
           catch (_) { source = null; }
         }
       }

@@ -180,11 +180,13 @@ function segOut(r) {
 
 async function run(msg) {
   const { bitmap, want = {}, still } = msg;
-  const mode = still ? 'IMAGE' : 'VIDEO';
+  // ảnh tĩnh cũng chạy bản VIDEO (dấu thời gian tăng dần): mỗi bản model giữ một WebGL context riêng,
+  // thêm bản IMAGE ⇒ quá giới hạn context, trình duyệt huỷ context cũ ⇒ dò mặt/dáng chập chờn
+  const mode = 'VIDEO';
   const res = { type: 'result', id: msg.id, faces: null, poses: null, objects: null, seg: null, ms: 0 };
   const t0 = performance.now();
   const w = bitmap.width, h = bitmap.height;
-  const call = (inst, fnImg, fnVid) => (still ? inst[fnImg](bitmap) : inst[fnVid](bitmap, nextTs()));
+  const call = (inst, fnImg, fnVid) => inst[fnVid](bitmap, nextTs());
   let stage = '';
   try {
     stage = 'face'; if (want.face) { const f = await get('face', mode); if (f) res.faces = faceOut(call(f, 'detect', 'detectForVideo'), w / h); }
@@ -214,7 +216,6 @@ self.onmessage = (ev) => {
       const ok = {};
       for (const n of msg.preload || []) ok[n] = !!(await get(n, 'VIDEO'));
       self.postMessage({ type: 'ready', ok, delegate, loadErr, failed });
-      for (const n of msg.preload || []) await get(n, 'IMAGE'); // bản ảnh tĩnh nạp sẵn ⇒ mở màn sửa ảnh không phải chờ
     } else if (msg.type === 'frame') {
       await run(msg);
     } else if (msg.type === 'warm') {
