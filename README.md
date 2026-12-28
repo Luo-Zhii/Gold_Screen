@@ -4,6 +4,12 @@ Máy ảnh trên web (PWA) cho người không rành chụp ảnh. App tự nh�
 
 Mọi xử lý chạy trên máy, không gửi ảnh đi đâu. Không cần npm, không cần build: mở là chạy.
 
+## Cách dùng (tối giản)
+
+- **Camera:** chỉ có nút chụp, đổi camera, thư viện và dải chế độ **Ảnh · Chân dung · Video · Thêm**. "Thêm" mở lưới icon to: Chụp đêm, Tạo dáng, Quay hướng dẫn, Nhờ chụp hộ, Ảnh thẻ, Sản phẩm, Ghép ảnh, Sửa ảnh — chạm là vào thẳng chế độ đó. Mọi thứ khác (đêm, làm đẹp, tự chụp, cười để chụp, hẹn giờ, đèn, giờ vàng) chạy ngầm; chỉ khi đang hoạt động mới hiện một chip nhỏ ở trên, chạm chip để tắt/bật. Khung, hẹn giờ, lưới, một tay, giọng nói… nằm trong Cài đặt.
+- **Màn sửa ảnh:** mở ra là ảnh đã tự sửa xong. Hàng nút một chạm **Tông · Làm đẹp · Nền · Trang trí · Xoá vật · Cắt**: chạm = áp phương án tự động tốt nhất, chạm lại = phương án kế tiếp/tắt; chữ nhỏ dưới nút là phương án đang dùng. Giữ nút Tông/Nền ~0,5 s mới hiện thanh "Mức" (và "Gốc", "Nền khác", "Ảnh từ máy", "Xoá nền", "Sửa viền"); giữ Trang trí mở bảng sticker/khung đầy đủ. Màn video và ghép ảnh dùng cùng kiểu hàng nút.
+- **Ảnh thẻ / Sản phẩm / Nhờ chụp hộ / Ghép ảnh:** chạm một lần là chạy. Ảnh thẻ mặc định 3×4 nền trắng (chạm chip Cỡ/Nền để đổi, nút Tờ in ra tờ 10×15 ở 300 dpi). Sản phẩm mặc định nền trắng, khung vuông, lề hợp mọi sàn. Nhờ chụp hộ: ngắm rồi bấm chụp một lần để lưu khung mẫu, đưa máy cho bạn: khung hiện bóng mờ + mũi tên to + chữ to Việt/Anh, khớp là tự chụp chùm. Ghép ảnh: chọn sẵn 4 ảnh mới nhất, bấm "Ghép".
+
 ## Tính năng
 
 | Phần | Làm gì |
@@ -20,7 +26,14 @@ Mọi xử lý chạy trên máy, không gửi ảnh đi đâu. Không cần npm
 | Trang trí | Sticker AR bám mặt, sticker kéo/chụm/xoay/giữ để xoá, sticker chữ, 26 khung ảnh vẽ bằng code (tự theo tỉ lệ, lấy màu từ ảnh), nút "Gợi ý", in vào ảnh và video |
 | Xoá phông | Mờ kiểu bokeh, mờ mạnh, nền đen trắng, nền màu, studio, thay nền (ảnh trong máy hoặc 10 phông vẽ sẵn), PNG trong suốt + "Thành sticker", cọ "Sửa viền" |
 | Ghép ảnh | 2–9 ảnh, 23 bố cục tự chọn, cắt thông minh giữ mặt, ảnh đẹp nhất vào ô lớn nhất, đồng bộ màu cả bộ, đổi chỗ / kéo trong ô, "Đổi bố cục", viền Không/Mảnh/Dày, màu nền tự động |
-| Thư viện | Lưu trong IndexedDB, chia sẻ/tải về, "Sửa ảnh cũ", "Sửa video", chọn nhiều để xoá hoặc ghép |
+| Thư viện | Lưu trong IndexedDB, chia sẻ/tải về, nút + mở ảnh/video từ máy, chọn nhiều để xoá hoặc ghép (ảnh: collage; 2–4 video: ghép video chia ô). Thẻ "Dọn" gom ảnh mờ/trùng (dHash + độ nét). Thử thách bố cục mỗi ngày + chuỗi ngày |
+| Chỉnh sửa không phá huỷ | Lưu ảnh gốc + công thức chỉnh; mở lại từ thư viện là dựng lại từ gốc, đổi được mọi thứ, "Gốc" để bỏ hết. Xoá vật thể thì gốc mới là ảnh đã xoá |
+| Xoá vật thể | Tự tìm người lạ phía sau và xoá; tô ngón tay lên vật khác, nhấc tay là xoá (PatchMatch nhiều tầng trong Web Worker), Hoàn tác |
+| Ảnh thẻ | 3×4, 4×6, 2×3, hộ chiếu VN, Mỹ 2×2, Schengen, visa Trung/Hàn/Nhật; cỡ đầu + đường mắt theo quy cách, tách nền thay trắng/xanh, cân sáng mặt, tờ in 10×15 có đường cắt |
+| Ảnh sản phẩm | Tách nền, nền trắng/xám nhạt, cân sáng, bóng mềm, đặt giữa với lề theo sàn (Shopee/Lazada/TikTok Shop/Amazon), tên tệp đánh số khi chia sẻ |
+| Giờ vàng | Tính offline giờ vàng/giờ xanh (thuật toán NOAA), chip nhỏ khi còn ≤45 phút; chạm để biết Mặt Trời ở phía nào nếu máy có la bàn. Vị trí chỉ dùng khi bật trong Cài đặt (làm tròn 0,1°), không thì ước theo múi giờ |
+| Rảnh tay | Cười để chụp (tự bật khi hẹn giờ / selfie nhóm), lệnh giọng nói "chụp / cheese / quay / dừng" (Cài đặt), chế độ một tay (nút chụp to dồn về tay cầm, chạm nửa dưới khung để chụp) |
+| Chia sẻ | Ảnh xuất từ canvas không mang vị trí/thông tin máy; tuỳ chọn giữ ngày chụp; chữ ký trên ảnh (tắt sẵn, đặt một lần); lối tắt trên icon app: Selfie, Chụp đêm, Quay video, Chân dung, Sửa ảnh |
 | Học nhanh | Một câu nhận xét sau mỗi ảnh (vì sao đẹp, đã sửa gì), 3 thẻ hướng dẫn đầu, Tiếng Việt (mặc định) / English |
 
 ## Mở trên điện thoại
@@ -64,6 +77,10 @@ src/deco/               sticker, khung ảnh, phông nền, bảng màu, gợi �
 src/collage/            bố cục + engine ghép ảnh
 src/video/              ghi hình, kịch bản, chống rung, xuất lại, ghép clip
 src/ui/                 các màn: camera, sửa ảnh, video, ghép ảnh, thư viện; sheet, thẻ chọn, lớp sticker
+                        editor-tools.js (hàng nút một chạm, xoá vật, ảnh thẻ, sản phẩm), helper-mode.js, golden-hour.js, gallery-extras.js
+src/assist/             refmatch.js: so khớp khung mẫu (tương quan pha) cho Nhờ chụp hộ
+src/idphoto/ src/product/  quy cách ảnh thẻ + tờ in; ảnh sản phẩm theo sàn
+src/sun/ src/library/ src/challenge/  giờ vàng (NOAA) + la bàn; dHash/độ nét để dọn ảnh; thử thách ngày
 docs/                   composition-rules.md (luật bố cục + nguồn), portrait-rules.md, pose-sources.md, credits.md
 vendor/                 MediaPipe Tasks Vision 1.5.0 + 4 mô hình (Apache-2.0), xem vendor/README
 tools/                  fetch-vendor.sh (tải lại vendor), make-icons.py
@@ -85,19 +102,22 @@ tools/                  fetch-vendor.sh (tải lại vendor), make-icons.py
 - Máy cũ không có WebGL2 hoặc WebAssembly SIMD thì tự chuyển sang chế độ cơ bản: không có điểm mặt/dáng/tách nền, chỉ chấm theo độ nổi, đường chân trời, ánh sáng.
 
 **Chân dung**
-- Chất preset chân dung chỉ áp lên ảnh sau khi chụp; khung ngắm vẫn hiện làm đẹp/tông thường (renderer trực tiếp chưa có relight).
+- Khung ngắm hiện gần đúng màu preset chân dung (LUT 3D 33³ trong shader + vignette); relight/đèn viền chỉ có ở ảnh sau khi chụp.
 - Hướng sáng ước lượng từ độ sáng các vùng trên mặt nên dễ sai khi da/trang điểm không đều hoặc ánh sáng màu. Relight là giả lập từ điểm mặt + mask, không phải dựng 3D thật.
-- Ghép mặt nhóm chỉ làm khi căn khớp tốt; người cử động mạnh giữa các khung thì giữ nguyên khung gốc. Chưa có tẩy tóc tơ bay lạc (mask quá thô).
+- Ghép mặt nhóm chỉ làm khi căn khớp tốt; người cử động mạnh giữa các khung thì giữ nguyên khung gốc. Tóc con bay lạc được dọn khi có xoá/thay nền và mask người độ tin cậy cao; mask thô thì bỏ qua.
 - Gợi ý zoom chỉ hiện khi camera báo có zoom ≥2× (Chrome Android phần lớn có; iOS tuỳ bản).
 
 **Video**
 - **Xuất lại video có hiệu ứng chạy theo thời gian thực:** clip 30 giây mất khoảng 30 giây hoặc hơn, vì trình duyệt phải phát lại và ghi lại từng khung. Không có encode nhanh hơn thời gian thực khi không dùng WebCodecs (chưa làm).
-- Chống rung chỉ bù dịch chuyển (không bù xoay/méo cuộn chụp), có phóng nhẹ để che mép.
+- Chống rung bù dịch chuyển và xoay nhẹ (≤3°), không bù méo cuộn chụp; có phóng cố định để che mép.
 - Ghép clip kịch bản cũng là phát lại rồi ghi lại.
-- Chưa có ghép video kiểu collage, chưa có khử nhấp nháy đèn.
+- Ghép video chia ô dài bằng clip ngắn nhất, không lặp clip ngắn; tiếng lấy từ clip 1 (hoặc trộn). Khử nhấp nháy đèn làm phẳng độ sáng từng khung (không sửa được sọc cuộn).
 
 **Chung**
 - Shader và các ngưỡng tự động mới được kiểm bằng đọc code, chưa chạy trên máy thật. Lần đầu dùng có thể cần chỉnh ngưỡng.
+- **Lệnh giọng nói** dùng Web Speech của trình duyệt: Chrome gửi âm thanh lên máy chủ Google để nhận dạng (cần mạng), Safari xử lý theo cài đặt Siri. Tắt sẵn; máy không hỗ trợ thì không hiện công tắc.
+- **Ảnh thẻ:** quy cách VN/visa Nhật không có số đo cỡ đầu chính thức, app dùng thông lệ hiệu ảnh và báo "kiểm lại với nơi nộp". Ngưỡng so khớp Nhờ chụp hộ, độ mờ của Dọn ảnh, cỡ đầu ảnh thẻ chưa đo trên ảnh thật.
+- Xoá vật thể làm ở ≤1600 px quanh vùng xoá nên vùng lớn có thể mềm hơn xung quanh; người đứng chạm nhau không tách riêng được.
 - Tải lần đầu ~44MB mô hình. Mô hình tách nền (16MB) chỉ tải khi cần.
 
 ## Kiếm tiền (gợi ý)

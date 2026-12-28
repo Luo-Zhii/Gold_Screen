@@ -1,6 +1,13 @@
 // Song ngữ Việt (mặc định) / Anh. t('key', {n: 3}) thay {n}.
 import { STRINGS as EDIT_PORTRAIT } from './edit/portrait-strings.js';
 import { STRINGS as PORTRAIT } from './portrait/strings.js';
+import { STRINGS as EDIT_EXTRA } from './edit/extra-strings.js';
+import { STRINGS as ASSIST } from './assist/strings.js';
+import { STRINGS as IDPHOTO } from './idphoto/strings.js';
+import { STRINGS as PRODUCT } from './product/strings.js';
+import { STRINGS as SUN } from './sun/strings.js';
+import { STRINGS as LIBRARY } from './library/strings.js';
+import { STRINGS as CHALLENGE } from './challenge/strings.js';
 const VI = {
   app: 'Khung Vàng',
   // chế độ
@@ -92,6 +99,18 @@ const VI = {
   'ui.shot': 'Kiểu khung', 'ui.portrait_look': 'Phong cách', 'ui.auto': 'Tự động', 'ui.portrait': 'Chân dung',
   'ui.zoom_manual': 'Máy không cho zoom {z}× — lùi xa thêm một chút.', 'ui.group_fixed': 'Đã thay {n} khuôn mặt nhắm mắt bằng khung khác (độ tin cậy {p}%).',
   'ui.one_hand': 'Chế độ một tay', 'ui.smile_shot': 'Cười để chụp', 'ui.voice_cmd': 'Lệnh giọng nói (chụp / quay / dừng)',
+  // tối giản: dải chế độ + lưới Thêm + chip trạng thái + hàng nút sửa một chạm
+  'mode.more': 'Thêm',
+  'm.night': 'Chụp đêm', 'm.pose': 'Tạo dáng', 'm.script': 'Quay hướng dẫn', 'm.helper': 'Nhờ chụp hộ',
+  'm.idphoto': 'Ảnh thẻ', 'm.product': 'Sản phẩm', 'm.collage': 'Ghép ảnh', 'm.edit': 'Sửa ảnh',
+  'c.next': 'đổi', 'c.smile': 'Cười để chụp', 'c.auto': 'Tự chụp',
+  'ui.layout': 'Bố cục', 'ed.bg': 'Nền',
+  'ui.erase': 'Xoá vật', 'ed.crop': 'Cắt', 'ed.level': 'Mức', 'ed.undo': 'Hoàn tác', 'ed.erasing': 'Đang xoá',
+  'ed.erase_paint': 'Tô lên vật cần xoá.', 'ed.no_face': 'Không thấy khuôn mặt.', 'ed.next_bg': 'Nền khác',
+  'ed.size': 'Cỡ', 'ed.print': 'Tờ in', 'ed.market': 'Sàn', 'ed.market_all': 'Mọi sàn',
+  'ui.geo_sun': 'Dùng vị trí để báo giờ vàng',
+  'ar.set': 'Ngắm khung rồi bấm nút chụp để lưu mẫu, sau đó đưa máy cho người chụp.',
+  'sun.left': 'Mặt trời ở bên trái máy.', 'sun.right': 'Mặt trời ở bên phải máy.',
   'ui.share_sec': 'Khi lưu và chia sẻ', 'ui.keep_date': 'Giữ ngày chụp', 'ui.watermark': 'Chữ ký trên ảnh', 'ui.watermark_ph': 'Tên hoặc @tài khoản',
 };
 
@@ -167,11 +186,22 @@ const EN = {
   'ui.shot': 'Framing', 'ui.portrait_look': 'Look', 'ui.auto': 'Auto', 'ui.portrait': 'Portrait',
   'ui.zoom_manual': 'Can’t zoom {z}× on this device — step back a little more.', 'ui.group_fixed': 'Swapped {n} closed-eye face(s) from another frame ({p}% confidence).',
   'ui.one_hand': 'One-handed mode', 'ui.smile_shot': 'Smile to shoot', 'ui.voice_cmd': 'Voice commands (cheese / record / stop)',
+  'mode.more': 'More',
+  'm.night': 'Night', 'm.pose': 'Poses', 'm.script': 'Guided video', 'm.helper': 'Shoot for me',
+  'm.idphoto': 'ID photo', 'm.product': 'Product', 'm.collage': 'Collage', 'm.edit': 'Edit photo',
+  'c.next': 'next', 'c.smile': 'Smile to shoot', 'c.auto': 'Auto shot',
+  'ui.layout': 'Layout', 'ed.bg': 'Backdrop',
+  'ui.erase': 'Erase', 'ed.crop': 'Crop', 'ed.level': 'Level', 'ed.undo': 'Undo', 'ed.erasing': 'Erasing',
+  'ed.erase_paint': 'Paint over what to remove.', 'ed.no_face': 'No face found.', 'ed.next_bg': 'Another',
+  'ed.size': 'Size', 'ed.print': 'Print', 'ed.market': 'Store', 'ed.market_all': 'All stores',
+  'ui.geo_sun': 'Use location for golden hour',
+  'ar.set': 'Frame the shot and press the shutter to save it, then hand the phone over.',
+  'sun.left': 'The sun is to the left of the camera.', 'sun.right': 'The sun is to the right of the camera.',
   'ui.share_sec': 'Saving & sharing', 'ui.keep_date': 'Keep capture date', 'ui.watermark': 'Signature on photos', 'ui.watermark_ph': 'Name or @handle',
 };
 
 // chuỗi do các module riêng giữ (không ghi đè khoá đã có ở đây)
-for (const src of [EDIT_PORTRAIT, PORTRAIT]) {
+for (const src of [EDIT_PORTRAIT, PORTRAIT, EDIT_EXTRA, ASSIST, IDPHOTO, PRODUCT, SUN, LIBRARY, CHALLENGE]) {
   for (const k in src.vi) if (!(k in VI)) VI[k] = src.vi[k];
   for (const k in src.en) if (!(k in EN)) EN[k] = src.en[k];
 }
@@ -191,6 +221,9 @@ export function t(key, vars) {
   if (vars) for (const k in vars) s = s.replace(`{${k}}`, vars[k]);
   return s;
 }
+
+/** Chuỗi theo một ngôn ngữ cụ thể (chữ hai thứ tiếng cùng lúc, vd Nhờ chụp hộ). */
+export function tl(key, l) { return (DICTS[l] && DICTS[l][key]) ?? VI[key] ?? key; }
 
 /** Chọn chuỗi theo ngôn ngữ từ object {vi, en}. */
 export function tr(obj) {

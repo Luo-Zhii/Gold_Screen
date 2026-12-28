@@ -12,7 +12,7 @@ import { VideoScreen } from './ui/video-screen.js';
 import { CollageScreen } from './ui/collage-screen.js';
 import { Gallery } from './ui/gallery.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 class App {
   constructor() {
@@ -51,8 +51,8 @@ class App {
     try { history.replaceState(history.state, '', location.pathname); } catch (_) { /* */ }
     const cam = this.camera;
     if (m === 'selfie') settings.facing = 'user';
-    else if (m === 'night') { cam.night = 'on'; settings.night = 'on'; cam._syncButtons(); }
-    else if (m === 'video' || m === 'portrait') { cam.mode = m; document.querySelectorAll('.mode-row .mode').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === m)); if (m === 'video' && cam.aspect === 'full') cam.aspect = '9:16'; cam._syncButtons(); }
+    else if (m === 'night') { cam.night = 'on'; cam.extra = 'night'; cam._syncButtons(); }
+    else if (m === 'video' || m === 'portrait') { cam.mode = m; if (m === 'video' && cam.aspect === 'full') cam.aspect = '9:16'; cam._syncButtons(); }
     else if (m === 'edit') go('gallery');
   }
 
@@ -109,6 +109,10 @@ class App {
         section(t('ui.lang'), chipRow([{ id: 'vi', label: 'Tiếng Việt' }, { id: 'en', label: 'English' }], getLang(), (l) => {
           setLang(l); document.documentElement.lang = l; applyI18n(); closeSheet(); this.openSettings();
         })),
+        section(t('ui.aspect'), chipRow(['full', '3:4', '4:5', '1:1', '9:16', '16:9'].map((a) => ({ id: a, label: a === 'full' ? t('ui.aspect_full') : a })), settings.aspect || 'full', (a) => {
+          settings.aspect = a; const c = this.camera; if (!c.extra && c.mode !== 'video') { c.aspect = a; c._layout(); }
+        })),
+        section(t('ui.timer'), chipRow([0, 3, 10].map((n) => ({ id: n, label: n ? n + 's' : t('ui.timer_off') })), settings.timer || 0, (n) => { settings.timer = n; this.camera._syncButtons(); })),
         section(null,
           switchRow(t('ui.auto_shot'), settings.autoShot, (v) => { settings.autoShot = v; }),
           switchRow(t('ui.grid_show'), settings.showGuide, (v) => { settings.showGuide = v; }),
@@ -117,6 +121,7 @@ class App {
           switchRow(t('ui.one_hand'), settings.oneHand, (v) => { settings.oneHand = v; this.camera.applyOneHand(); }),
           switchRow(t('ui.smile_shot'), settings.smileShot, (v) => { settings.smileShot = v; }),
           ...(voiceSupported() ? [switchRow(t('ui.voice_cmd'), settings.voiceCmd, (v) => { settings.voiceCmd = v; this.camera.applyVoice(); })] : []),
+          ...('geolocation' in navigator ? [switchRow(t('ui.geo_sun'), !!settings.geoOk, (v) => { settings.geoOk = v; if (v) this.camera.golden.refresh(true); else { settings.geo = null; this.camera.golden.pos = null; } })] : []),
         ),
         section(t('ui.share_sec'),
           switchRow(t('ui.keep_date'), settings.keepDate, (v) => { settings.keepDate = v; }),

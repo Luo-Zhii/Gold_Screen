@@ -12,16 +12,21 @@ import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
 import { features, evaluate, GuideKeeper } from '../analysis/composition.js';
 import { matchPose, templatePerson } from '../pose/match.js';
-import { liveSupported, createLiveRenderer } from '../edit/index.js';
-import { drawBackdrop } from '../deco/backgrounds.js';
-import { suggestBackdrop } from '../deco/suggest.js';
+import { liveSupported, liveSupportsLook, createLiveRenderer, PORTRAIT_PRESETS } from '../edit/index.js';
+import { posesFor } from '../data/poses.js';
 import { Overlay } from './overlay.js';
-import { openSheet, closeSheet, cardRow, tileGrid, section, chipRow, slider, toast, go, screen } from './shell.js';
-import { toneItems, beautyItems, bgItems, backdropItems, openPoseSheet, poseById } from './pickers.js';
-import { newDeco, hasDeco, renderDecorated, openDecorSheet } from './decor.js';
+import { openSheet, closeSheet, toast, go, screen } from './shell.js';
+import { newDeco, hasDeco, renderDecorated } from './decor.js';
 import { PortraitMode } from './portrait-mode.js';
+import { HelperMode } from './helper-mode.js';
+import { icon } from './editor-tools.js';
+import { GoldenHour } from './golden-hour.js';
 
-const ASPECTS = ['full', '3:4', '4:5', '1:1', '9:16', '16:9'];
+// Lưới "Thêm": chạm là vào thẳng chế độ đó.
+const MORE = [
+  { id: 'night', icon: 'i-moon' }, { id: 'pose', icon: 'i-pose' }, { id: 'script', icon: 'i-clap' }, { id: 'helper', icon: 'i-hand' },
+  { id: 'idphoto', icon: 'i-idcard' }, { id: 'product', icon: 'i-box' }, { id: 'collage', icon: 'i-grid' }, { id: 'edit', icon: 'i-image' },
+];
 
 export class CameraScreen {
   constructor(app) {
@@ -50,7 +55,8 @@ export class CameraScreen {
     this.poseRes = null;
     this.deco = newDeco();
     this.bg = { mode: 'none', amount: settings.bgAmount, image: null };
-    this.night = settings.night || 'auto';
+    this.night = 'auto';       // tự bật khi tối; chip trạng thái chạm để tắt/bật (chỉ trong phiên)
+    this.extra = null;         // chế độ phụ từ lưới Thêm: night|pose|script|helper|idphoto|product
     this.recording = null;
     this.script = null;
     this.lastSpoken = { key: '', t: 0 };
@@ -61,6 +67,9 @@ export class CameraScreen {
     this.portrait = new PortraitMode(this);
     this.voice = new VoiceCommands((c) => this._voiceCmd(c));
     this.smileSince = 0;
+    this.smileMuted = false;
+    this.helper = new HelperMode(this);
+    this.golden = new GoldenHour(() => this._renderChips(true));
     this._bind();
     this.applyOneHand();
   }
@@ -76,11 +85,12 @@ export class CameraScreen {
       return this._camError(e);
     }
     this.stage.classList.toggle('mirror', this.cam.mirror);
-    $('#btn-torch').hidden = !this.cam.hasTorch;
+    this.torch = false;
     this.startedAt = performance.now();
     this._layout();
     this._loop();
     this.applyVoice();
+    this.golden.refresh();
   }
 
   stop() {
@@ -106,29 +116,13 @@ export class CameraScreen {
     $('#btn-gallery').addEventListener('click', () => go('gallery'));
     $('#btn-cam-retry').addEventListener('click', () => this.start());
     $('#btn-cam-open').addEventListener('click', () => $('#file-photo').click());
-    $('#btn-aspect').addEventListener('click', () => this._aspectSheet());
-    $('#btn-night').addEventListener('click', () => {
-      this.night = this.night === 'auto' ? 'on' : this.night === 'on' ? 'off' : 'auto';
-      settings.night = this.night;
-      toast(t('night.' + this.night));
-      this._syncButtons();
-    });
-    $('#btn-torch').addEventListener('click', async () => {
-      this.torch = !this.torch;
-      await this.cam.setTorch(this.torch);
-      $('#btn-torch').classList.toggle('is-on', this.torch);
-    });
     $('#btn-settings').addEventListener('click', () => this.app.openSettings());
-    $$('.mode-row .mode').forEach((b) => b.addEventListener('click', () => this.setMode(b.dataset.mode)));
-    $('#q-pose').addEventListener('click', () => openPoseSheet({ scene: this.scene, people: this.people || 1, current: this.pose && this.pose.id }, (p) => this.setPose(p)));
-    $('#pose-off').addEventListener('click', () => this.setPose(null));
-    $('#q-beauty').addEventListener('click', () => this._beautySheet());
-    $('#q-tone').addEventListener('click', () => this._toneSheet());
-    $('#q-bg').addEventListener('click', () => this._bgSheet());
-    $('#q-deco').addEventListener('click', () => this._decoSheet());
-    $('#q-script').addEventListener('click', () => this._scriptSheet());
-    $('#q-shot').addEventListener('click', () => this.portrait.shotSheet());
-    $('#q-look').addEventListener('click', () => this.portrait.presetSheet());
+    $$('.mode-row .mode[data-mode]').forEach((b) => b.addEventListener('click', () => { this.setExtra(null); this.setMode(b.dataset.mode); }));
+    $('#btn-more').addEventListener('click', () => this._moreSheet());
+    $('#cam-chips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-chip]');
+      if (b) this._chipTap(b.dataset.chip);
+    });
     $('#btn-zoom').addEventListener('click', (e) => { e.stopPropagation(); this.portrait.applyZoom(); });
     // chạm lấy nét
     this.stage.addEventListener('click', (e) => {
@@ -156,31 +150,139 @@ export class CameraScreen {
   }
 
   _syncButtons() {
-    $('#btn-night').classList.toggle('is-on', this.night === 'on');
-    $('#btn-night').style.opacity = this.night === 'off' ? '0.5' : '1';
-    $('#aspect-label').textContent = this.aspect === 'full' ? t('ui.aspect_full') : this.aspect;
-    $('#q-pose').classList.toggle('is-set', !!this.pose);
-    $('#q-beauty').classList.toggle('is-set', settings.liveBeauty !== 'off');
-    $('#q-tone').classList.toggle('is-set', settings.liveTone !== 'natural');
-    $('#q-bg').classList.toggle('is-set', this.bg.mode !== 'none');
-    $('#q-deco').classList.toggle('is-set', hasDeco(this.deco));
-    $('#q-script').classList.toggle('is-set', !!this.script);
-    $('#q-script').hidden = this.mode !== 'video';
-    $('#q-pose').hidden = this.mode === 'video';
-    const pm = this.mode === 'portrait';
-    $('#q-shot').hidden = !pm; $('#q-look').hidden = !pm; $('#q-tone').hidden = pm; $('#q-beauty').hidden = pm;
-    if (!pm) $('#btn-zoom').hidden = true;
-    $('#q-look').classList.toggle('is-set', pm && this.portrait.preset !== 'natural');
     const sh = $('#btn-shutter');
     sh.classList.toggle('video', this.mode === 'video');
     sh.setAttribute('aria-label', this.mode === 'video' ? (this.recording ? t('ui.stop') : t('ui.record')) : t('ui.shutter'));
+    const more = $('#btn-more');
+    more.textContent = this.extra ? t('m.' + this.extra) : t('mode.more');
+    more.classList.toggle('is-on', !!this.extra);
+    $$('.mode-row .mode[data-mode]').forEach((b) => b.classList.toggle('is-on', !this.extra && b.dataset.mode === this.mode));
+    if (this.mode !== 'portrait') $('#btn-zoom').hidden = true;
+    this._renderChips(true);
+  }
+
+  // ------------------------------------------------------------ chip trạng thái (chỉ hiện khi đang chạy)
+  _chips() {
+    const A = this.A, out = [];
+    const faces = A.faces ? A.faces.length : 0;
+    if (this.extra) out.push({ id: 'exit', label: t('m.' + this.extra), x: true, on: true });
+    if (this.pose) out.push({ id: 'pose', label: (this.poseRes ? this.poseRes.score : 0) + '% · ' + t('c.next'), on: true });
+    if (this.mode === 'portrait') out.push({ id: 'look', label: t('pp.' + this.portrait.preset), on: this.portrait.preset !== 'natural' });
+    const dark = !!(A.exp && A.exp.low);
+    if (this.mode !== 'video' && (this._nightOn() || (dark && this.night === 'off'))) out.push({ id: 'night', icon: 'i-moon', label: t('mode.night'), on: !!this._nightOn() });
+    if (this.cam.hasTorch && (this.torch || (dark && (this.mode === 'video' || this._nightOn())))) out.push({ id: 'torch', icon: 'i-bolt', label: t('ui.torch'), on: !!this.torch });
+    if (faces && this.extra !== 'idphoto' && this.extra !== 'product') out.push({ id: 'beauty', icon: 'i-sparkle', label: t('ui.beauty'), on: settings.liveBeauty !== 'off' });
+    if (this._smileOn() || (this.smileMuted && faces && this.mode !== 'video')) out.push({ id: 'smile', label: t('c.smile'), on: this._smileOn() });
+    if (settings.timer > 0 && this.mode !== 'video') out.push({ id: 'timer', label: settings.timer + 's', on: true });
+    if (this.readySince && settings.autoShot && this.mode !== 'video' && !this.extra) out.push({ id: 'auto', label: t('c.auto'), on: true });
+    const gl = this.golden.chip();
+    if (gl && !this.recording) out.push({ id: 'sun', icon: 'i-sun', label: gl, on: true });
+    return out;
+  }
+
+  _renderChips(force = false) {
+    const list = this._chips().slice(0, 4); // tối đa 4 chip để không đè gợi ý
+    const sig = list.map((c) => c.id + ':' + c.label + ':' + (c.on ? 1 : 0)).join('|');
+    if (!force && sig === this._chipSig) return;
+    this._chipSig = sig;
+    const box = $('#cam-chips');
+    box.innerHTML = '';
+    for (const c of list) {
+      const b = el('button', { class: 'stat-chip' + (c.on ? '' : ' is-off'), type: 'button', 'data-chip': c.id, 'aria-pressed': c.on ? 'true' : 'false' });
+      if (c.icon) b.append(icon(c.icon));
+      b.append(el('span', { text: c.label }));
+      if (c.x) b.append(icon('i-x'));
+      box.append(b);
+    }
+  }
+
+  async _chipTap(id) {
+    if (id === 'exit') await this.setExtra(null);
+    else if (id === 'pose') this._nextPose();
+    else if (id === 'look') { settings.portraitPreset = PORTRAIT_PRESETS[(PORTRAIT_PRESETS.indexOf(this.portrait.preset) + 1) % PORTRAIT_PRESETS.length]; this._applyLive(); }
+    else if (id === 'night') { this.night = this._nightOn() ? 'off' : 'auto'; if (this.extra === 'night') this.extra = null; this._applyLive(); }
+    else if (id === 'torch') { this.torch = !this.torch; await this.cam.setTorch(this.torch); }
+    else if (id === 'beauty') { settings.liveBeauty = settings.liveBeauty === 'off' ? 'natural' : 'off'; this._applyLive(); }
+    else if (id === 'smile') this.smileMuted = !this.smileMuted;
+    else if (id === 'timer') settings.timer = settings.timer === 3 ? 10 : 0;
+    else if (id === 'auto') { settings.autoShot = false; this.readySince = 0; }
+    else if (id === 'sun') this.golden.explain();
+    this._syncButtons();
+  }
+
+  _smileOn() {
+    if (this.smileMuted || this.mode === 'video' || !this.A.faces || !this.A.faces.length) return false;
+    return !!(settings.smileShot || settings.timer > 0 || (this.cam.facing === 'user' && this.A.faces.length >= 2));
+  }
+
+  // ------------------------------------------------------------ chế độ phụ (lưới Thêm)
+  _moreSheet() {
+    if (this.recording) return;
+    openSheet(t('mode.more'), (body) => {
+      const grid = el('div', { class: 'more-grid' });
+      for (const m of MORE) {
+        const b = el('button', { class: 'more-tile' + (this.extra === m.id ? ' is-on' : ''), type: 'button' }, icon(m.icon), el('span', { text: t('m.' + m.id) }));
+        b.onclick = () => { closeSheet(); this._pickMore(m.id); };
+        grid.append(b);
+      }
+      body.append(grid);
+    });
+  }
+
+  async _pickMore(id) {
+    if (id === 'collage') {
+      try { const g = await import('./gallery-extras.js'); if (g.openCollagePick) return g.openCollagePick(this.app); } catch (_) { /* */ }
+      return go('gallery');
+    }
+    if (id === 'edit') {
+      const files = await this.app.pickFiles('#file-photo');
+      return this.app._openPhotos(files);
+    }
+    return this.setExtra(id);
+  }
+
+  async setExtra(x) {
+    if (x === this.extra) return;
+    const prev = this.extra;
+    // thoát chế độ cũ
+    this.extra = null;
+    if (prev === 'pose') this.setPose(null);
+    if (prev === 'script') { this.script = null; $('#script-hud').hidden = true; if (this.recording) await this._stopRecording(true); }
+    if (prev === 'helper') { this.helper.exit(); this.keeper.tip = null; }
+    if (prev === 'night') this.night = 'auto';
+    if (prev && prev !== 'night' && prev !== 'helper') { this.aspect = this.mode === 'video' ? '9:16' : settings.aspect || 'full'; this._layout(); }
+    this.extra = x;
+    if (x && x !== 'script' && this.mode !== 'photo') await this.setMode('photo');
+    if (x === 'night') this.night = 'on';
+    else if (x === 'pose') { this.poseList = posesFor({ scene: this.scene, people: this.people || 1 }); this.poseIdx = 0; this.setPose(this.poseList[0] || null); }
+    else if (x === 'script') { if (this.mode !== 'video') await this.setMode('video'); this._autoScript(); }
+    else if (x === 'helper') this.helper.enter();
+    else if (x === 'idphoto') { this.aspect = '3:4'; this._layout(); }
+    else if (x === 'product') { this.aspect = '1:1'; this._layout(); }
+    this._applyLive();
+    this._syncButtons();
+  }
+
+  _nextPose() {
+    const L = this.poseList && this.poseList.length ? this.poseList : posesFor({ scene: this.scene, people: this.people || 1 });
+    this.poseList = L;
+    this.poseIdx = ((this.poseIdx || 0) + 1) % Math.max(1, L.length);
+    this.setPose(L[this.poseIdx] || null);
+  }
+
+  /** Kịch bản quay chọn sẵn theo cảnh (có người → vlog; không → kịch bản cảnh/đồ vật), chạy luôn. */
+  async _autoScript() {
+    const { SCRIPTS } = await import('../video/scripts.js');
+    const people = (this.A.faces && this.A.faces.length) || 0;
+    const sc = (people && SCRIPTS.find((x) => /vlog|intro|selfie/i.test(x.id))) || SCRIPTS.find((x) => /travel|food|product|scene|cafe/i.test(x.id)) || SCRIPTS[0];
+    if (sc && this.extra === 'script') this._runScript(sc);
   }
 
   async setMode(m) {
     if (m === this.mode || this.recording) return;
     this.mode = m;
-    $$('.mode-row .mode').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === m));
     if (m === 'video' && this.aspect === 'full') this.aspect = '9:16';
+    else if (m !== 'video' && this.aspect === '9:16' && (settings.aspect || 'full') !== '9:16' && !this.extra) this.aspect = settings.aspect || 'full';
     this._syncButtons();
     this.cam.stop();
     await this.start();
@@ -189,7 +291,6 @@ export class CameraScreen {
   setPose(p) {
     this.pose = p;
     this.poseRes = null;
-    $('#pose-hud').hidden = !p;
     if (p) { this.aspect = p.aspect; this._layout(); toast(tr(p.tips)[0] || tr(p.name)); }
     this._syncButtons();
   }
@@ -250,7 +351,7 @@ export class CameraScreen {
   }
 
   _needFx() {
-    return settings.liveBeauty !== 'off' || settings.liveTone !== 'natural' || this.bg.mode !== 'none' || settings.slim || this._nightOn();
+    return settings.liveBeauty !== 'off' || (this.mode === 'portrait' && liveSupportsLook()) || settings.slim || this._nightOn();
   }
   /** Một tay: nút chụp to, cụm nút dời về phía tay cầm (đoán từ các lần chạm gần nhất). */
   applyOneHand() {
@@ -331,14 +432,9 @@ export class CameraScreen {
 
   _applyLive() {
     if (!this.live) return;
-    this.live.setOptions({ tone: this.mode === 'portrait' ? 'natural' : settings.liveTone, beauty: settings.liveBeauty, slim: !!settings.slim, strength: 0.7, portrait: this.mode === 'portrait' ? { preset: this.portrait.preset } : null });
-    const bg = { ...this.bg };
-    if (bg.mode === 'replace' && !bg.image) {
-      const c = makeCanvas(this.fx.width, this.fx.height);
-      drawBackdrop(ctx2d(c), bg.backdrop || suggestBackdrop({ scene: this.scene, date: new Date() }), c.width, c.height);
-      bg.image = c; this.bg.image = c;
-    }
-    this.live.setBackground(bg);
+    // khung ngắm chân dung hiện gần đúng preset (LUT 3D trong shader); các chế độ khác giữ tông tự nhiên
+    this.live.setOptions({ tone: 'natural', beauty: settings.liveBeauty, slim: !!settings.slim, strength: 0.7, portrait: this.mode === 'portrait' ? { preset: this.portrait.preset } : null });
+    this.live.setBackground({ mode: 'none', amount: this.bg.amount });
     this.live.setTemporalDenoise && this.live.setTemporalDenoise(!!this._nightOn());
     this.live.setQuality && this.live.setQuality(power.low ? 'low' : 'auto');
   }
@@ -418,14 +514,18 @@ export class CameraScreen {
     // dáng mẫu
     if (this.pose) {
       this.poseRes = matchPose(A.poses, this.pose, this.cam.mirror, this.poseRes ? this.poseRes.flip : null);
-      const pct = this.poseRes ? this.poseRes.score : 0;
-      $('#pose-pct').textContent = pct + '%';
       if (this.poseRes && this.poseRes.tip) res.tips.unshift({ key: this.poseRes.tip.key, prio: 70, pose: true });
     }
     const pg = this.mode === 'portrait' ? this.portrait.update(A, res, now) : null;
     res.tips.sort((a, b) => b.prio - a.prio);
     const tip = this.keeper.pickTip(res.tips, now);
     this.res = res;
+    // nhờ chụp hộ: gợi ý theo khung mẫu thay cho gợi ý bố cục; khớp là tự chụp chùm
+    if (this.extra === 'helper' && this.helper.ref) {
+      if (this.helper.update(this._lastFrame, now) && !this.busy && !this.countdown) this._capture(true);
+      this._ui(res, null, !!(this.helper.m && this.helper.m.aligned));
+      return;
+    }
     // sẵn sàng?
     const thr = this.scene === 'landscape' || this.scene === 'other' ? 72 : 76;
     const blocking = tip && (tip.prio >= 40 || ['g.shake', 'g.eyes', 'g.cut_head', 'g.pan_slow'].includes(tip.key));
@@ -436,13 +536,12 @@ export class CameraScreen {
     this.ready = ready;
     this._ui(res, tip, ready);
     // tự chụp
-    if (this.mode !== 'video' && settings.autoShot && ready && !this.busy && !this.countdown &&
+    if (this.mode !== 'video' && settings.autoShot && ready && !this.busy && !this.countdown && this.extra !== 'helper' &&
         now - this.readySince > 700 && now - this.lastShot > 3500 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
       this._shutter(true);
     }
     // cười để chụp: bật trong Cài đặt, hoặc tự bật khi đang hẹn giờ / selfie nhóm
-    const smileOn = settings.smileShot || settings.timer > 0 || (this.cam.facing === 'user' && A.faces && A.faces.length >= 2);
-    if (this.mode !== 'video' && smileOn && !this.busy && !this.countdown && A.faces && A.faces.length) {
+    if (this._smileOn() && !this.busy && !this.countdown && A.faces && A.faces.length) {
       const all = A.faces.every((f) => (f.smile || 0) > 0.5 && Math.max(...(f.blink || [0, 0])) < 0.5);
       if (all) { if (!this.smileSince) this.smileSince = now; else if (now - this.smileSince > 450 && now - this.lastShot > 3000) { this.smileSince = 0; this._capture(false); } }
       else this.smileSince = 0;
@@ -458,7 +557,7 @@ export class CameraScreen {
   _ui(res, tip, ready) {
     const tipEl = $('#tip');
     let text = '';
-    if (this.countdown) text = '';
+    if (this.countdown || this.extra === 'helper') text = '';
     else if (ready) text = this.pose ? t('p.match') : t('g.great');
     else if (tip) text = t(tip.key, tip.vars);
     tipEl.hidden = !text;
@@ -471,9 +570,7 @@ export class CameraScreen {
     sp.hidden = false;
     sp.textContent = (this.recording ? t('v.stab') + ' ' : '') + score;
     sp.classList.toggle('good', score >= 76);
-    const scp = $('#scene-pill');
-    scp.hidden = false;
-    scp.textContent = (this.mode === 'portrait' && this.portrait.label() ? this.portrait.label() : t('scene.' + this.scene)) + (this._nightOn() ? ' · ' + t('mode.night') : '');
+    this._renderChips();
     // đọc to (dáng / selfie / hẹn giờ / kịch bản)
     if (settings.voice && text && (this.pose || this.cam.facing === 'user' || this.script || this.mode === 'portrait')) {
       const now = performance.now();
@@ -510,6 +607,7 @@ export class CameraScreen {
     if (this.busy) return;
     if (needsPermission()) requestPermission();
     if (this.mode === 'video') return this.recording ? this._stopRecording() : this._startRecording();
+    if (this.extra === 'helper' && !this.helper.ref) { this.helper.saveReference(); return; }
     if (!auto && settings.timer) return this._timerShot(settings.timer);
     return this._capture(auto);
   }
@@ -533,7 +631,7 @@ export class CameraScreen {
     this.lastShot = performance.now();
     const sh = $('#btn-shutter');
     sh.classList.add('busy');
-    const snapshot = { scene: this.scene, people: this.people, A: { ...this.A }, roll: sensors.available ? sensors.roll : null, pitch: sensors.pitch, crop: { ...this.crop }, aspect: this.aspect, aspectVal: this._aspectVal(), mirror: this.cam.mirror, pose: this.pose, deco: JSON.parse(JSON.stringify(this.deco)), bg: { mode: this.bg.mode, amount: this.bg.amount, backdrop: this.bg.backdrop }, liveTone: settings.liveTone, liveBeauty: settings.liveBeauty };
+    const snapshot = { scene: this.scene, people: this.people, A: { ...this.A }, roll: sensors.available ? sensors.roll : null, pitch: sensors.pitch, crop: { ...this.crop }, aspect: this.aspect, aspectVal: this._aspectVal(), mirror: this.cam.mirror, pose: this.pose, deco: JSON.parse(JSON.stringify(this.deco)), bg: { mode: this.bg.mode, amount: this.bg.amount, backdrop: this.bg.backdrop }, liveTone: 'natural', liveBeauty: settings.liveBeauty };
     if (this.mode === 'portrait') snapshot.portrait = { shot: this.portrait.shot || 'half', preset: this.portrait.preset, light: this.portrait.res && this.portrait.res.light ? this.portrait.res.light.pattern : null };
     try {
       let source = null, night = null;
@@ -557,7 +655,7 @@ export class CameraScreen {
         const g = await this.portrait.captureGroup(this.vision, this.crop);
         if (g && g.canvas) { source = g.canvas; if (g.group) snapshot.portrait.group = g.group; }
       }
-      if (!source) {
+      if (!source && this.extra !== 'helper') { // nhờ chụp hộ: bỏ takePhoto, chụp chùm giữ khung nét nhất
         this._flash();
         // khung video lúc bấm = chuẩn chiều ảnh (takePhoto Chrome Android có thể trả ảnh theo hướng cảm biến)
         const { w: vw0, h: vh0 } = this.cam.size;
@@ -579,7 +677,8 @@ export class CameraScreen {
         });
       }
       vibrate(20);
-      this.app.openEditor({ source, from: 'camera', snapshot, night, auto });
+      const tool = this.extra === 'idphoto' || this.extra === 'product' ? this.extra : undefined;
+      this.app.openEditor({ source, from: 'camera', snapshot, night, auto, tool });
     } catch (e) {
       console.warn(e);
       toast(String(e && e.message || e));
@@ -633,24 +732,6 @@ export class CameraScreen {
   }
 
   // ------------------------------------------------------------ kịch bản quay
-  async _scriptSheet() {
-    const { SCRIPTS } = await import('../video/scripts.js');
-    openSheet(t('ui.script'), (body) => {
-      const items = [{ id: '__free', label: t('ui.free') }, ...SCRIPTS.map((s) => ({ id: s.id, label: tr(s.name) + ' · ' + s.shots.length }))];
-      const list = el('div', { class: 'panel-stack' });
-      for (const it of items) {
-        const b = el('button', { class: 'setting' }, el('span', { text: it.label }), (this.script ? this.script.id : '__free') === it.id ? '✓' : '');
-        b.onclick = () => {
-          closeSheet();
-          if (it.id === '__free') { this.script = null; $('#script-hud').hidden = true; this._syncButtons(); return; }
-          this._runScript(SCRIPTS.find((s) => s.id === it.id));
-        };
-        list.append(b);
-      }
-      body.append(list);
-    });
-  }
-
   async _runScript(sc) {
     this.script = sc;
     this.aspect = sc.aspect; this._layout(); this._syncButtons();
@@ -685,7 +766,9 @@ export class CameraScreen {
     }
     hud.hidden = true;
     const done = this.script === sc;
-    this.script = null; this._syncButtons();
+    this.script = null;
+    if (this.extra === 'script') this.extra = null;
+    this._syncButtons();
     if (!clips.length || !done) return;
     toast(t('v.merging'));
     try {
@@ -713,69 +796,6 @@ export class CameraScreen {
       const on = (e) => { e.stopImmediatePropagation(); done(true); };
       sh.addEventListener('click', on, true);
       const chk = setInterval(() => { if (!this.script) done(false); }, 300);
-    });
-  }
-
-  // ------------------------------------------------------------ sheets
-  _aspectSheet() {
-    const sug = ASPECT_FOR[this.scene] || [];
-    openSheet(t('ui.aspect'), (body) => {
-      body.append(chipRow(ASPECTS.map((a) => ({ id: a, label: (a === 'full' ? t('ui.aspect_full') : a) + (sug[0] === a ? ' ★' : '') })), this.aspect, (a) => {
-        this.aspect = a; settings.aspect = a; this._layout(); closeSheet();
-      }));
-      body.append(section(null,
-        this._switch(t('ui.auto_shot'), settings.autoShot, (v) => { settings.autoShot = v; }),
-        this._switch(t('ui.grid_show'), settings.showGuide, (v) => { settings.showGuide = v; }),
-      ));
-      body.append(section(t('ui.timer'), chipRow([0, 3, 10].map((n) => ({ id: n, label: n ? n + 's' : t('ui.timer_off') })), settings.timer || 0, (n) => { settings.timer = n; })));
-    });
-  }
-  _switch(label, on, fn) {
-    const sw = el('span', { class: 'switch', role: 'switch', 'aria-checked': on ? 'true' : 'false' });
-    const b = el('button', { class: 'setting' }, el('span', { text: label }), sw);
-    b.onclick = () => { const v = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(v)); fn(v); };
-    return b;
-  }
-
-  _beautySheet() {
-    openSheet(t('ui.beauty'), (body) => {
-      body.append(cardRow(beautyItems(), settings.liveBeauty, (id) => { settings.liveBeauty = id; this._applyLive(); this._syncButtons(); }));
-      body.append(this._switch(t('ui.slim'), !!settings.slim, (v) => { settings.slim = v; this._applyLive(); }));
-    });
-  }
-  _toneSheet() {
-    openSheet(t('ui.tone'), (body) => {
-      body.append(cardRow(toneItems(), settings.liveTone, (id) => { settings.liveTone = id; this._applyLive(); this._syncButtons(); }));
-    });
-  }
-  _bgSheet() {
-    this.vision.warm('seg');
-    openSheet(t('ui.bg'), (body) => {
-      const ids = bgItems().filter((x) => x.id !== 'transparent');
-      const extra = el('div');
-      const renderExtra = () => {
-        extra.innerHTML = '';
-        if (this.bg.mode === 'bokeh' || this.bg.mode === 'strong') {
-          extra.append(slider(t('ui.blur_amount'), this.bg.amount, (v) => { this.bg.amount = v; settings.bgAmount = v; this._applyLive(); }));
-        }
-        if (this.bg.mode === 'replace') {
-          extra.append(section(null, tileGrid(backdropItems(), this.bg.backdrop || null, (id) => { this.bg.backdrop = id; this.bg.image = null; this._applyLive(); })));
-        }
-      };
-      body.append(cardRow(ids, this.bg.mode, (id) => {
-        this.bg.mode = id; this.bg.image = null;
-        if (id === 'replace' && !this.bg.backdrop) this.bg.backdrop = suggestBackdrop({ scene: this.scene, date: new Date() });
-        this._applyLive(); this._syncButtons(); renderExtra();
-      }), extra);
-      renderExtra();
-    });
-  }
-  _decoSheet() {
-    openDecorSheet({
-      deco: this.deco, live: true, scene: this.scene, people: this.people, hasFaces: !!(this.A.faces && this.A.faces.length),
-      aspect: this.fx.width / this.fx.height, W: this.fx.width, H: this.fx.height,
-      faces: (this.A.faces || []).map((f) => f.box), saliency: this.A.sal,
-      onChange: () => this._syncButtons(),
     });
   }
 }

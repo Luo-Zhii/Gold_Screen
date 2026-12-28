@@ -7,6 +7,7 @@ const DEFAULTS = {
   // tiện ích
   oneHand: false, handSide: 'right', smileShot: false, voiceCmd: false,
   watermark: false, watermarkText: '', keepDate: true, challenge: null, geoOk: false,
+  geo: null, idSpec: 'vn_3x4', productN: 0,
 };
 
 const KEY = 'kv.settings';

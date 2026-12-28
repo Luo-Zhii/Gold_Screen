@@ -42,6 +42,10 @@
     <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/></symbol>
     <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></symbol>
     <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-idcard" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.6-1.8 2-2.6 3.5-2.6s2.9.8 3.5 2.6M15 10h3.5M15 13.5h3.5"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="16" rx="2"/><path d="M4 14c0 4 3 7.5 8 7.5s7-2 8-5"/><path d="M11 15.5h2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
   </defs>
 </svg>
@@ -53,6 +57,7 @@
       <div id="stage" class="stage">
         <video id="video" class="stage-media" playsinline muted autoplay></video>
         <canvas id="fx" class="stage-media" hidden></canvas>
+        <canvas id="ghost" class="stage-media ghost" hidden></canvas>
         <canvas id="overlay" class="stage-overlay"></canvas>
         <div id="flash" class="flash"></div>
       </div>
@@ -60,32 +65,17 @@
 
     <header class="cam-top">
       <button class="icon-btn" id="btn-settings" data-i18n-aria="ui.settings"><svg><use href="#i-gear"/></svg></button>
-      <div class="cam-top-mid">
-        <span class="pill" id="scene-pill" hidden></span>
-        <span class="pill score" id="score-pill" hidden></span>
-        <span class="pill rec" id="rec-pill" hidden></span>
-      </div>
-      <button class="pill-btn" id="btn-aspect" data-i18n-aria="ui.aspect"><svg><use href="#i-crop"/></svg><span id="aspect-label"></span></button>
-      <button class="icon-btn" id="btn-night" data-i18n-aria="mode.night"><svg><use href="#i-moon"/></svg></button>
-      <button class="icon-btn" id="btn-torch" data-i18n-aria="ui.torch" hidden><svg><use href="#i-bolt"/></svg></button>
+      <div class="cam-top-mid" id="cam-chips"></div>
+      <span class="pill rec" id="rec-pill" hidden></span>
+      <span class="pill score" id="score-pill" hidden></span>
     </header>
 
     <div id="tip" class="tip" aria-live="polite" hidden></div>
-    <div id="pose-hud" class="pose-hud" hidden><span id="pose-pct"></span><button class="mini-x" id="pose-off" data-i18n-aria="ui.pose_off"><svg><use href="#i-x"/></svg></button></div>
+    <div id="helper-hud" class="helper-hud" aria-live="polite" hidden></div>
     <div id="script-hud" class="script-hud" hidden></div>
 
     <footer class="cam-bottom">
       <button class="zoom-chip" id="btn-zoom" hidden></button>
-      <div class="quick-row" role="toolbar">
-        <button class="quick" id="q-pose"><svg><use href="#i-pose"/></svg><span data-i18n="ui.pose"></span></button>
-        <button class="quick" id="q-beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
-        <button class="quick" id="q-shot" hidden><svg><use href="#i-crop"/></svg><span data-i18n="ui.shot"></span></button>
-        <button class="quick" id="q-look" hidden><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.portrait_look"></span></button>
-        <button class="quick" id="q-tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
-        <button class="quick" id="q-bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
-        <button class="quick" id="q-deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
-        <button class="quick" id="q-script" hidden><svg><use href="#i-clap"/></svg><span data-i18n="ui.script"></span></button>
-      </div>
       <div class="shutter-row">
         <button class="thumb-btn" id="btn-gallery" data-i18n-aria="ui.gallery"><img id="last-thumb" alt="" hidden><svg><use href="#i-image"/></svg></button>
         <div class="shutter-wrap">
@@ -97,6 +87,7 @@
         <button class="mode is-on" data-mode="photo" role="tab" data-i18n="mode.photo"></button>
         <button class="mode" data-mode="portrait" role="tab" data-i18n="mode.portrait"></button>
         <button class="mode" data-mode="video" role="tab" data-i18n="mode.video"></button>
+        <button class="mode" id="btn-more" role="tab" data-i18n="mode.more"></button>
       </div>
     </footer>
 
@@ -125,18 +116,8 @@
       </div>
     </div>
     <p class="ed-comment" id="ed-comment"></p>
-    <div class="ed-crop-row" id="ed-crop-row" hidden>
-      <button class="chip" id="ed-crop-auto" data-i18n="ui.auto_crop"></button>
-      <button class="chip" id="ed-crop-orig" data-i18n="ui.keep_original"></button>
-    </div>
-    <nav class="ed-tabs" role="tablist" id="ed-tabs">
-      <button class="ed-tab is-on" data-tab="tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
-      <button class="ed-tab" data-tab="portrait" id="ed-tab-portrait" hidden><svg><use href="#i-pose"/></svg><span data-i18n="ui.portrait"></span></button>
-      <button class="ed-tab" data-tab="beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
-      <button class="ed-tab" data-tab="bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
-      <button class="ed-tab" data-tab="deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
-    </nav>
-    <div class="ed-panel" id="ed-panel"></div>
+    <div class="ed-more" id="ed-more" hidden></div>
+    <nav class="ed-tools" id="ed-tools" role="toolbar"></nav>
   </section>
 
   <!-- ===================== VIDEO ===================== -->
@@ -148,24 +129,15 @@
       <button class="btn primary sm" id="vr-export" data-i18n="ui.export_video"></button>
     </header>
     <div class="ed-view">
-      <div class="ed-canvas" id="vr-box">
+      <div class="ed-canvas" id="vr-box" role="button" data-i18n-aria="vr.play_pause">
         <canvas id="vr-canvas"></canvas>
         <canvas id="vr-layer" class="ed-layer"></canvas>
+        <span class="vr-play" id="vr-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span>
         <div class="busy" id="vr-busy" hidden><span class="spinner"></span><span id="vr-busy-text"></span></div>
       </div>
     </div>
-    <div class="ed-crop-row">
-      <button class="chip" id="vr-play" aria-pressed="false">▶</button>
-      <button class="chip" id="vr-stab" data-i18n="ui.stabilize"></button>
-      <button class="chip" id="vr-trim" data-i18n="ui.trim"></button>
-    </div>
-    <nav class="ed-tabs" role="tablist" id="vr-tabs">
-      <button class="ed-tab is-on" data-tab="tone"><svg><use href="#i-tone"/></svg><span data-i18n="ui.tone"></span></button>
-      <button class="ed-tab" data-tab="beauty"><svg><use href="#i-sparkle"/></svg><span data-i18n="ui.beauty"></span></button>
-      <button class="ed-tab" data-tab="bg"><svg><use href="#i-bg"/></svg><span data-i18n="ui.bg"></span></button>
-      <button class="ed-tab" data-tab="deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
-    </nav>
-    <div class="ed-panel" id="vr-panel"></div>
+    <div class="ed-more" id="vr-more" hidden></div>
+    <nav class="ed-tools" id="vr-tools" role="toolbar"></nav>
   </section>
 
   <!-- ===================== GALLERY ===================== -->
@@ -176,13 +148,13 @@
         <button class="seg-btn is-on" data-type="photo" data-i18n="ui.photos"></button>
         <button class="seg-btn" data-type="video" data-i18n="ui.videos"></button>
       </div>
+      <button class="icon-btn" id="gl-add" data-i18n-aria="ui.pick_files"><svg><use href="#i-plus"/></svg></button>
       <button class="chip" id="gl-select" data-i18n="ui.select"></button>
     </header>
     <div class="gl-scroll" id="gl-scroll">
-      <div class="gl-actions">
-        <button class="act" id="gl-open-photo"><svg><use href="#i-image"/></svg><span data-i18n="ui.open_photo"></span></button>
-        <button class="act" id="gl-open-video"><svg><use href="#i-video"/></svg><span data-i18n="ui.open_video"></span></button>
-        <button class="act" id="gl-collage"><svg><use href="#i-grid"/></svg><span data-i18n="ui.collage"></span></button>
+      <div class="gl-top" id="gl-top" hidden>
+        <button class="gl-chip" id="gl-challenge" hidden><span id="gl-challenge-text"></span></button>
+        <button class="gl-chip clean" id="gl-clean" hidden></button>
       </div>
       <div class="gl-grid" id="gl-grid"></div>
       <p class="empty" id="gl-empty" data-i18n="ui.empty_gallery" hidden></p>
@@ -192,6 +164,7 @@
       <button class="icon-btn" id="gl-del" data-i18n-aria="ui.delete"><svg><use href="#i-trash"/></svg></button>
       <button class="btn primary sm" id="gl-make"></button>
     </div>
+    <div class="busy" id="gl-busy" hidden><span class="spinner"></span><span id="gl-busy-text"></span><button class="icon-btn" id="gl-busy-x" data-i18n-aria="ui.cancel"><svg><use href="#i-x"/></svg></button></div>
   </section>
 
   <!-- ===================== COLLAGE ===================== -->
@@ -209,17 +182,7 @@
         <div class="busy" id="cl-busy" hidden><span class="spinner"></span><span id="cl-busy-text"></span></div>
       </div>
     </div>
-    <div class="cl-rows">
-      <div class="chips-row" id="cl-aspects"></div>
-      <div class="chips-row">
-        <button class="chip" id="cl-layout"><svg><use href="#i-shuffle"/></svg><span data-i18n="ui.change_layout"></span></button>
-        <div class="chips-inline" id="cl-gaps"></div>
-      </div>
-      <div class="chips-row" id="cl-tones"></div>
-      <div class="chips-row">
-        <button class="chip" id="cl-deco"><svg><use href="#i-deco"/></svg><span data-i18n="ui.deco"></span></button>
-      </div>
-    </div>
+    <nav class="ed-tools" id="cl-tools" role="toolbar"></nav>
   </section>
 </main>
 

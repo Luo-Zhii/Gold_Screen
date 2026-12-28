@@ -1,6 +1,6 @@
 // Service worker: chạy offline. Vỏ app tải trước; mọi tệp cùng nguồn (mã, mô hình) lưu dần khi dùng.
 // Đổi VERSION mỗi lần phát hành để xoá cache cũ.
-const VERSION = 'kv-1.0.0';
+const VERSION = 'kv-1.1.0';
 const SHELL = ['./', './index.html', './css/app.css', './src/app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 const HEAVY = /\/vendor\//; // wasm + mô hình: ưu tiên cache, không tải lại
 
