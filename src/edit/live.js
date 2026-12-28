@@ -6,6 +6,8 @@ import { TONES, LUT_N, lookFor, buildAutoCurve } from './tones.js';
 import { BEAUTY_LV, normBeauty, beautyParams, parseColor, BG_CODE, paletteColors, coverXf } from './params.js';
 import { FACE_OVAL, RIGHT_EYE, LEFT_EYE, RIGHT_BROW, LEFT_BROW, LIPS_OUTER, NOSTRILS } from './facemesh.js';
 import { clamp, convexHull, makeCanvas, fitSize, readRGBA, scaleToCanvas, freeCanvas, lumaOf } from './util.js';
+import { buildLook3D } from './look3d.js';
+import { normPortrait } from './portrait.js';
 
 const LEVELS = [
   { work: 480, mask: 256, seg: 256, bokeh: 320, gb: true, eyes: true, tnr: true },
@@ -58,8 +60,21 @@ uniform float uSlimS[${MAX_SLIM}];
 uniform float uSlimN;
 uniform vec3 uWB;
 uniform float uExpo, uBgOn, uFrame, uGrainSize, uTnr;
+uniform sampler2D uLook3;
+uniform float uLook3On, uLookN, uVig, uVigR;
+uniform vec2 uVigC;
 ${LOOK_FN}
 ${BG_FN}
+// 3D LUT stored as N slices side by side (x = r + b*N, y = g); trilinear = 2 bilinear taps + mix.
+vec3 look3(vec3 c) {
+  float N = uLookN;
+  vec3 x = clamp(c, 0.0, 1.0) * (N - 1.0);
+  float b0 = floor(x.b), b1 = min(b0 + 1.0, N - 1.0);
+  float v = (x.g + 0.5) / N;
+  vec3 a = texture(uLook3, vec2((x.r + 0.5 + b0 * N) / (N * N), v)).rgb;
+  vec3 b = texture(uLook3, vec2((x.r + 0.5 + b1 * N) / (N * N), v)).rgb;
+  return mix(a, b, x.b - b0);
+}
 float segAt(vec2 g, vec3 cref) {
   float ws = 0.0, s = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -129,7 +144,23 @@ void main() {
   if (mx > 1.0) { float yy = min(dot(cg, LW), 0.999); cg = yy + (cg - yy) * ((1.0 - yy) / max(mx - yy, 1e-5)); }
   col = clamp(cg, 0.0, 1.0);
   vec4 cb = uBgOn > 0.5 ? composeBg(col, g, pm, texture(uBB, g)) : vec4(col, 1.0);
-  col = applyLook(clamp(cb.rgb, 0.0, 1.0), skin * pm, p / uGrainSize + vec2(uFrame * 37.0, uFrame * 17.0));
+  vec3 cl = clamp(cb.rgb, 0.0, 1.0);
+  vec2 gp = p / uGrainSize + vec2(uFrame * 37.0, uFrame * 17.0);
+  if (uLook3On > 0.5) {
+    vec3 lc = look3(cl);
+    if (uBW < 0.5) lc = mix(lc, mix(cl, lc, 0.5), skin * pm * uSkinProt);
+    if (uGrain > 0.0) {
+      float gn = vnoise(gp) + vnoise(gp * 2.13 + 17.0) - 1.0;
+      float L = dot(lc, LW);
+      lc += gn * uGrain * (0.25 + 3.0 * L * (1.0 - L));
+    }
+    col = lc;
+  } else col = applyLook(cl, skin * pm, gp);
+  if (uVig > 0.0) {
+    vec2 dv = (vG - uVigC) * vec2(uOut.x / uOut.y, 1.0);
+    float rv = length(dv) / (uVigR * max(uOut.x / uOut.y, 1.0));
+    col *= 1.0 - uVig * smoothstep(0.35, 1.15, rv);
+  }
   if (uTnr > 0.0) {
     vec3 pv = texture(uPrevOut, vG).rgb;
     float k = uTnr * (1.0 - smoothstep(0.02, 0.08, length(col - pv)));
@@ -151,6 +182,9 @@ export function liveSupported() {
   } catch (_) { supported = false; }
   return supported;
 }
+
+/** Live preview can show tone / portrait-preset colour (3D LUT) + preset vignette. */
+export function liveSupportsLook() { return liveSupported(); }
 
 export function createLiveRenderer(canvas) {
   if (!canvas) return null;
@@ -226,7 +260,8 @@ class Track {
 class LiveRenderer {
   constructor(canvas, gl) {
     this.canvas = canvas; this.gl = gl;
-    this.opts = { tone: 'natural', beauty: 'off', slim: false, strength: 0.7 };
+    this.opts = { tone: 'natural', beauty: 'off', slim: false, strength: 0.7, portrait: null };
+    this.supportsLook = true; // tone / portrait preset colour shown live via a 3D LUT
     this.bg = { mode: 'none', amount: 0.6, color: null, image: null };
     this.autoT = { wb: [1, 1, 1], ev: 0 }; this.autoC = { wb: [1, 1, 1], ev: 0 };
     this.tnr = false; this.quality = 'auto'; this.level = 0; this.minLevel = 0;
@@ -259,8 +294,10 @@ class LiveRenderer {
       src: this.tex(), maskRaw: this.tex(), seg: this.tex(), img: this.tex(),
       zero: this.tex(1, 1, new Uint8Array(4)),
       lut: this.tex(LUT_N, 1, null, true),
+      look3: this.tex(1, 1, new Float32Array([0, 0, 0, 1]), true),
       t: {},
     };
+    this._look3Key = ''; this._look3 = null;
     this._lutKey = ''; this._geomKey = ''; this._segVer = -1; this._imgFor = null;
     if (this.segSrc) this.segSrc.ver++;
   }
@@ -329,6 +366,7 @@ class LiveRenderer {
     if (o.beauty !== undefined) this.opts.beauty = normBeauty(o.beauty);
     if (o.slim !== undefined) this.opts.slim = !!o.slim;
     if (o.strength !== undefined && Number.isFinite(+o.strength)) this.opts.strength = clamp(+o.strength, 0, 1);
+    if (o.portrait !== undefined) this.opts.portrait = normPortrait(o.portrait);
   }
 
   setAuto(a = {}) {
@@ -400,7 +438,7 @@ class LiveRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     if (!gl.isContextLost() && this.res) {
-      for (const k of ['src', 'maskRaw', 'seg', 'img', 'zero', 'lut']) gl.deleteTexture(this.res[k]);
+      for (const k of ['src', 'maskRaw', 'seg', 'img', 'zero', 'lut', 'look3']) gl.deleteTexture(this.res[k]);
       for (const t of Object.values(this.res.t)) { gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex); }
       for (const p of Object.values(this.progs)) gl.deleteProgram(p.prog);
     }
@@ -453,6 +491,18 @@ class LiveRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.res.lut);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LUT_N, 1, gl.RGBA, gl.FLOAT, lut);
     this.look = look;
+  }
+
+  // 3D LUT for the tone / portrait preset colour (rebuilt only when tone / preset / strength change).
+  _updateLook3() {
+    const pr = this.opts.portrait ? this.opts.portrait.preset : null;
+    const L = buildLook3D(this.opts.tone, this.opts.strength, pr);
+    if (L.key === this._look3Key) return this._look3;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.res.look3);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, L.N * L.N, L.N, 0, gl.RGBA, gl.FLOAT, L.data);
+    this._look3Key = L.key; this._look3 = L;
+    return L;
   }
 
   _rasterMask(preds, toOut, mw, mh, outW) {
@@ -701,7 +751,8 @@ class LiveRenderer {
     }
 
     // final
-    const look = this.look;
+    const L3 = this._updateLook3();
+    const look = L3 ? L3.look : this.look;
     const s = this.opts.strength;
     const bp = beautyParams(lv, { red: 0.2, brightenNeed: 0.4, toneOff: false });
     const tnrOn = this.tnr && L.tnr && (offline || this._fpsT === 0 || this._fpsT >= 20);
@@ -722,10 +773,12 @@ class LiveRenderer {
       uVib: look.bw ? 0 : 0.08 * s + look.vibExtra,
       uBgMode: bgCode, uShadow: shadow, uHasImg: hasImg, uAspect: outW / outH,
       uBgCol: bgCol, uBgCol2: bgCol2, uMatch: match, uSubj: subj, uImgXf: imgXf,
+      uLook3On: L3 ? 1 : 0, uLookN: L3 ? L3.N : 2, uVig: L3 ? L3.vig : 0, uVigC: [0.5, 0.45], uVigR: 0.8,
     };
     const texs = {
       uSrc: T.src, uSM: SM, uGB: GB, uMask: maskTex, uSegM: segTex, uBB: BB,
       uPrevOut: usePrev ? prevOut.tex : T.zero, uLut: T.lut, uBgImg: hasImg ? T.img : T.zero,
+      uLook3: T.look3,
     };
     if (tnrOn) {
       this.run('live', fpsTarget, [0, 0, outW, outH], uni, texs, [0, 0, 1, 1], [0, 0, 1, 1], 0);

@@ -1,7 +1,7 @@
 // Render-time uniforms (strength / tone / beauty / background applied to analysis P) and notes.
 import { clamp } from './util.js';
 import { TONES, LUT_N, buildAutoCurve, lookFor } from './tones.js';
-import { PRESET, normPortrait, portraitK, skinLineTarget } from './portrait.js';
+import { PRESET, normPortrait, portraitK, skinLineTarget, presetLook } from './portrait.js';
 
 export const NOTE_KEYS = ['wb', 'exposure', 'highlights', 'shadows', 'dehaze', 'vibrance', 'sharpen', 'denoise', 'glare',
   'skin_smooth', 'blemish', 'skin_brighten', 'skin_tone', 'eyes', 'teeth', 'shine', 'bg_blur', 'bg',
@@ -174,14 +174,7 @@ export function buildUniforms(P, o0, rw, rh, bgInfo) {
   const { o, pp } = portraitResolve(P, o0);
   const s = o.strength, K = k(s);
   const pk = pp ? portraitK(s) : 0;
-  const look = lookFor(o.tone, s);
-  if (pp && pp.look) {
-    const l = pp.look;
-    if (l.sat) look.sat += l.sat * pk;
-    if (l.grain) look.grain += l.grain * pk;
-    if (l.shadowT) look.shadowTint = look.shadowTint.map((v, i) => v + l.shadowT[i] * pk);
-    if (l.highT) look.highTint = look.highTint.map((v, i) => v + l.highT[i] * pk);
-  }
+  const look = pp ? presetLook(lookFor(o.tone, s), o0.portrait.preset, s) : lookFor(o.tone, s);
   const r = rw / P.W;
   let wb = P.wbGains.map((v) => Math.pow(v, K.safe));
   const nrm = 0.2126 * wb[0] + 0.7152 * wb[1] + 0.0722 * wb[2];

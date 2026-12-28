@@ -148,8 +148,12 @@ export function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-export async function shareOrDownload(blob, name, title) {
-  const file = new File([blob], name, { type: blob.type });
+/**
+ * Chia sẻ (Web Share Level 2) hoặc tải về. Ảnh xuất từ canvas KHÔNG mang EXIF (không vị trí GPS, không
+ * hãng máy) — toBlob/convertToBlob chỉ ghi pixel. takenAt: giữ ngày chụp ở lastModified của tệp.
+ */
+export async function shareOrDownload(blob, name, title, { takenAt = null } = {}) {
+  const file = new File([blob], name, { type: blob.type, lastModified: takenAt || Date.now() });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
   }

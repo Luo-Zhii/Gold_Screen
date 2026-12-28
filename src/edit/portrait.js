@@ -36,6 +36,18 @@ export function normPortrait(p) {
 
 export const portraitK = (s) => 0.4 + 0.6 * s;
 
+/** Tone look with the preset's colour tweaks applied (shared by stills and the live 3D LUT). */
+export function presetLook(look, preset, s) {
+  const pp = PRESET[preset];
+  if (!pp || !pp.look) return look;
+  const l = pp.look, pk = portraitK(s);
+  if (l.sat) look.sat += l.sat * pk;
+  if (l.grain) look.grain += l.grain * pk;
+  if (l.shadowT) look.shadowTint = look.shadowTint.map((v, i) => v + l.shadowT[i] * pk);
+  if (l.highT) look.highTint = look.highTint.map((v, i) => v + l.highT[i] * pk);
+  return look;
+}
+
 /** Skin-line target (YCbCr hue ~123°, chroma capped so skin never over-saturates). */
 export function skinLineTarget(sk) {
   const ang = sk.ang + clamp(123 - sk.ang, -20, 20) * 0.85;

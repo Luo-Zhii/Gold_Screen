@@ -13,6 +13,7 @@ import { suggestBackdrop } from '../deco/suggest.js';
 import { go, back, cardRow, chipRow, tileGrid, section, slider, toast, busy } from './shell.js';
 import { toneItems, beautyItems, bgItems, backdropItems, portraitPresetItems } from './pickers.js';
 import { newDeco, hasDeco, renderDecorated, contentRect, StickerLayer, openDecorSheet, registerUserSticker } from './decor.js';
+import { watermarkOn, drawWatermark } from './watermark.js';
 
 const PREVIEW_SIDE = () => Math.min(1800, Math.round(Math.max(window.innerWidth, window.innerHeight) * Math.min(2, window.devicePixelRatio || 1)));
 
@@ -55,12 +56,20 @@ export class Editor {
     this.layerC.addEventListener('pointerup', (e) => this._brushUp(e), true);
   }
 
-  /** opts: {source (canvas|bitmap|img), from:'camera'|'file'|'gallery', snapshot?, night?, item?} */
+  /**
+   * opts: {source (canvas|bitmap|img), from:'camera'|'file'|'gallery', snapshot?, night?, item?, recipe?}
+   * Chỉnh sửa KHÔNG phá huỷ: mục thư viện lưu `orig` (ảnh gốc sau lật gương, trước mọi chỉnh) + `recipe`
+   * (góc nghiêng, khung cắt, tông/preset/làm đẹp/nền, trang trí). Mở lại = dựng lại từ gốc theo công thức.
+   */
   async open(opts) {
     this._dispose();
     this.opts = opts;
     this.item = opts.item || null;
-    const snap = opts.snapshot || {};
+    this.recipe = opts.recipe || null;
+    const snap = { ...(opts.snapshot || {}), ...(this.recipe ? this.recipe.snap || {} : {}) };
+    if (this.recipe) { snap.mirror = false; snap.aspect = null; snap.aspectVal = 0; snap.roll = null; } // gốc đã lật + đã cắt khung
+    opts.snapshot = snap;
+    if (this.recipe && this.recipe.night && !opts.night) opts.night = this.recipe.night;
     this.deco = snap.deco ? snap.deco : newDeco();
     this.layer.sel = -1;
     this.o = {
@@ -71,7 +80,9 @@ export class Editor {
       portrait: snap.portrait ? (snap.portrait.preset || 'natural') : null,
     };
     this.portraitSnap = snap.portrait || null;
-    this.tab = snap.portrait ? 'portrait' : 'tone';
+    if (this.recipe && this.recipe.o) this.o = { ...this.o, ...this.recipe.o, bg: { ...this.o.bg, ...(this.recipe.o.bg || {}) } };
+    if (this.recipe && this.recipe.deco) this.deco = this.recipe.deco;
+    this.tab = this.o.portrait ? 'portrait' : 'tone';
     $('#ed-comment').textContent = '';
     $('#ed-score').hidden = true;
     $('#ed-panel').innerHTML = '';
@@ -122,7 +133,7 @@ export class Editor {
       const a = A.lines.tiltVert;
       if (Math.abs(a) > 0.7 && Math.abs(a) <= 6) deg = -a;
     }
-    this.deg = Math.round(deg * 10) / 10;
+    this.deg = this.recipe && Number.isFinite(this.recipe.deg) ? this.recipe.deg : Math.round(deg * 10) / 10;
     if (this.deg) {
       const k = rotatedInnerScale(base.width, base.height, this.deg);
       this.S = drawToCanvas(base, { x: (1 - k) / 2, y: (1 - k) / 2, w: k, h: k }, 0, undefined, this.deg);
@@ -149,6 +160,10 @@ export class Editor {
       } catch (e) { console.warn(e); }
     }
     this.useCrop = this.crop.changed;
+    if (this.recipe && this.recipe.crop) {
+      this.crop = { ...this.crop, rect: this.recipe.crop.rect || this.crop.rect, changed: true };
+      this.useCrop = !!this.recipe.crop.use;
+    }
     $('#ed-crop-row').hidden = !this.crop.changed;
     this._syncCropChips();
   }
@@ -296,6 +311,9 @@ export class Editor {
       const items = toneItems();
       p.append(cardRow(items, this.o.portrait ? null : this.o.tone, (id) => { this.o.tone = id; settings.tone = id; this.o.portrait = null; this._rerender(); }));
       p.append(slider(t('ui.strength'), this.o.strength, (v, final) => { this.o.strength = v; settings.strength = v; if (final) this._rerender(); }));
+      const reset = el('button', { class: 'chip' }, t('ui.original'));
+      reset.onclick = () => this.resetToOriginal();
+      p.append(el('div', { class: 'chips-row' }, reset));
       this._tonePreviews(p, items);
     } else if (this.tab === 'portrait') {
       const items = [{ id: 'off', label: t('ui.none'), draw: (cv) => { const g = ctx2d(cv); g.fillStyle = '#2a2a35'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#777'; g.lineWidth = 6; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.width * 0.22, 0, 7); g.moveTo(cv.width * 0.34, cv.height * 0.66); g.lineTo(cv.width * 0.66, cv.height * 0.34); g.stroke(); } }, ...portraitPresetItems()];
@@ -457,9 +475,11 @@ export class Editor {
     const full = await this.session.render(this._renderOpts());
     const transparent = this.o.bg.mode === 'transparent' && !this.deco.frame;
     let out = full;
-    if (hasDeco(this.deco)) {
+    if (hasDeco(this.deco) || watermarkOn()) {
       out = makeCanvas(full.width, full.height);
-      renderDecorated(ctx2d(out), out.width, out.height, (gg, r) => drawCover(gg, full, r), this.deco, { faces: this._decoFaces(), t: 0 });
+      const og = ctx2d(out);
+      renderDecorated(og, out.width, out.height, (gg, r) => drawCover(gg, full, r), this.deco, { faces: this._decoFaces(), t: 0 });
+      drawWatermark(og, out.width, out.height);
     }
     const blob = await toBlob(out, transparent ? 'image/png' : 'image/jpeg', 0.93);
     const thumbC = drawToCanvas(out, null, 360);
@@ -476,8 +496,13 @@ export class Editor {
     try {
       const r = await this._exportBlob();
       const meta = { scene: this.scene, score: this.eval ? this.eval.score : null, comment: $('#ed-comment').textContent, portrait: this.o.portrait || null };
-      if (this.item) this.item = await updateItem({ ...this.item, blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta });
-      else this.item = await dbAdd({ type: 'photo', blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta });
+      // không phá huỷ: giữ ảnh gốc (một lần) + công thức chỉnh
+      let orig = this.item && this.item.orig;
+      if (!orig && this.base) { try { orig = await toBlob(this.base, 'image/jpeg', 0.92); } catch (_) { orig = null; } }
+      const recipe = this._recipe();
+      const rec = { blob: r.blob, thumb: r.thumb, width: r.width, height: r.height, ext: r.ext, meta, orig, recipe };
+      if (this.item) this.item = await updateItem({ ...this.item, ...rec });
+      else this.item = await dbAdd({ type: 'photo', ...rec, taken: Date.now() });
       this.app.refreshThumb(r.thumb);
       if (explicit) toast(t('ui.saved'));
       return r;
@@ -490,12 +515,40 @@ export class Editor {
     }
   }
 
+  /** Công thức chỉnh để dựng lại từ ảnh gốc. */
+  _recipe() {
+    const o = { ...this.o, bg: { mode: this.o.bg.mode, amount: this.o.bg.amount, backdrop: this.o.bg.backdrop } };
+    return {
+      v: 1, deg: this.deg || 0,
+      crop: this.crop && this.crop.rect ? { rect: this.crop.rect, use: !!this.useCrop } : null,
+      o, deco: JSON.parse(JSON.stringify(this.deco || newDeco())),
+      snap: { scene: this.scene, portrait: this.portraitSnap || null },
+      night: this.opts && this.opts.night ? this.opts.night : null,
+    };
+  }
+
+  /** Về ảnh gốc: bỏ mọi chỉnh (vẫn giữ gốc trong thư viện). */
+  async resetToOriginal() {
+    this.o = { ...this.o, tone: 'natural', strength: 0, beauty: 'off', bg: { mode: 'none', amount: this.o.bg.amount }, portrait: null };
+    this.deco = newDeco();
+    if (this.useCrop) { this.useCrop = false; this._syncCropChips(); }
+    if (this.deg && this.base) {
+      this.deg = 0;
+      if (this.S && this.S !== this.base) freeCanvas(this.S);
+      this.S = this.base;
+    }
+    busy('#ed-busy', true);
+    try { await this._buildSession(); await this._render(); this._panel(); } catch (e) { if (!isAbort(e)) console.warn(e); }
+    busy('#ed-busy', false);
+  }
+
   async share() {
     if (!this.session) return;
     busy('#ed-busy', true);
     try {
       const r = await this._exportBlob();
-      await shareOrDownload(r.blob, `KhungVang_${stamp()}.${r.ext}`, 'Khung Vàng');
+      const taken = settings.keepDate ? (this.item && (this.item.taken || this.item.created)) || Date.now() : null;
+      await shareOrDownload(r.blob, `KhungVang_${stamp(taken ? new Date(taken) : new Date())}.${r.ext}`, 'Khung Vàng', { takenAt: taken });
     } catch (e) { if (!isAbort(e)) console.warn(e); }
     busy('#ed-busy', false);
   }

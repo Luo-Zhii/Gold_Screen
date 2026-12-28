@@ -4,6 +4,9 @@ const DEFAULTS = {
   tone: 'natural', strength: 0.7, beauty: 'natural', slim: false, bg: 'none', bgAmount: 0.6,
   night: 'auto', aspect: 'full', facing: 'environment', onboarded: false,
   liveBeauty: 'natural', liveTone: 'natural', frame: null, arSticker: null, place: '',
+  // tiện ích
+  oneHand: false, handSide: 'right', smileShot: false, voiceCmd: false,
+  watermark: false, watermarkText: '', keepDate: true, challenge: null, geoOk: false,
 };
 
 const KEY = 'kv.settings';

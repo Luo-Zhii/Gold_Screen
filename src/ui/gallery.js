@@ -90,8 +90,9 @@ export class Gallery {
     }
     if (it.type === 'video') { this.app.openVideo({ blob: it.blob, mime: it.mime, from: 'gallery', item: it }); return; }
     try {
-      const source = await blobToBitmap(it.blob);
-      this.app.openEditor({ source, from: 'gallery', item: it });
+      // có ảnh gốc + công thức → dựng lại từ gốc (chỉnh tiếp / về gốc bất cứ lúc nào)
+      const source = await blobToBitmap(it.orig || it.blob);
+      this.app.openEditor({ source, from: 'gallery', item: it, recipe: it.orig ? it.recipe || null : null });
     } catch (e) { if (!isAbort(e)) toast(String(e.message || e)); }
   }
 
