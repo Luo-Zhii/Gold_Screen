@@ -805,9 +805,20 @@ export class CameraScreen {
         const ref = makeCanvas(Math.max(2, Math.round(vw0 * k0)), Math.max(2, Math.round(vh0 * k0)));
         try { ctx2d(ref).drawImage(this.cam.native ? this.cam.source : this.video, 0, 0, ref.width, ref.height); } catch (_) { /* */ }
         const Tc = performance.now();
-        const blob = await this.cam.takePhoto();
+        // ảnh không cần cắt/lật ⇒ camera gốc lưu thẳng vào Thư viện ngay khi chụp xong
+        const quick = this.cam.native && this.extra !== 'idphoto' && this.extra !== 'product' && Math.abs(snapshot.aspectVal - vw0 / Math.max(1, vh0)) <= 0.01;
+        const blob = await this.cam.takePhoto(quick ? { gallery: 'KhungVang_' + stamp() + '.jpg' } : undefined);
         console.info('[cap] takePhoto', Math.round(performance.now() - Tc), blob && blob.size);
         this._lastBlob = blob;
+        if (blob && blob.kvFast) {
+          // đã nằm trong Thư viện + có ảnh nhỏ: mở khoá nút chụp ngay, tệp gốc tải + ghi kho trong app ở nền
+          this._lastBlob = null;
+          vibrate(20);
+          this.app.refreshThumb(blob);
+          this._store(blob.kvFull, blob, blob.kvW, blob.kvH, snapshot);
+          console.info('[cap] fast', Math.round(performance.now() - Tc));
+          return;
+        }
         if (blob) {
           // camera gốc ghi chiều ảnh đúng trong EXIF: đọc thẳng (đoán chiều bằng so khung làm ảnh selfie lật ngược 180°)
           if (this.cam.native) { try { source = await blobToBitmap(blob); } catch (_) { source = null; } }
@@ -837,6 +848,17 @@ export class CameraScreen {
     }
   }
 
+  /** Ghi ảnh vào kho trong app, lần lượt từng ảnh (chụp liên tiếp không tranh nhau IndexedDB). blob: Blob hoặc Promise<Blob>. */
+  _store(blob, thumb, width, height, snap) {
+    const score = this.res ? this.res.score : null;
+    const taken = Date.now();
+    const job = () => Promise.resolve(blob).then((b) => dbAdd({ type: 'photo', blob: b, thumb, width, height, ext: 'jpg', orig: b, recipe: null, taken,
+      meta: { scene: snap.scene, score, comment: '', portrait: null, special: null, comps: null, guide: null } }))
+      .catch((e) => { if (isQuotaError(e)) toast(t('ui.storage_full')); else console.warn(e); });
+    this._storeQ = (this._storeQ || Promise.resolve()).then(job);
+    return this._storeQ;
+  }
+
   /** Lưu ảnh vừa chụp: khung đã chọn (cắt nếu khác khổ ảnh), lật selfie nếu cần; JPEG gốc giữ nguyên khi khỏi cắt. */
   async _quickSave(source, snap, origBlob) {
     const T = performance.now();
@@ -854,12 +876,11 @@ export class CameraScreen {
     const width = c ? c.width : sw, height = c ? c.height : sh;
     freeCanvas(tc); if (c) freeCanvas(c);
     if (source && source.close) { try { source.close(); } catch (_) { /* */ } }
-    try {
-      await dbAdd({ type: 'photo', blob, thumb, width, height, ext: 'jpg', orig: blob, recipe: null, taken: Date.now(),
-        meta: { scene: snap.scene, score: this.res ? this.res.score : null, comment: '', portrait: null, special: null, comps: null, guide: null } });
-    } catch (e) { if (isQuotaError(e)) toast(t('ui.storage_full')); else console.warn(e); }
     this.app.refreshThumb(thumb);
-    download(blob, 'KhungVang_' + stamp() + '.jpg'); // vào Thư viện ảnh của máy
+    await this._store(blob, thumb, width, height, snap);
+    if (blob === origBlob && origBlob.kvGallery) { console.info('[cap] saved', Math.round(performance.now() - T), 'native'); return; }
+    Promise.resolve(download(blob, 'KhungVang_' + stamp() + '.jpg')) // vào Thư viện ảnh của máy
+      .then((ok) => { if (ok === false) toast(t('ui.gallery_fail')); }, (e) => { console.warn(e); toast(t('ui.gallery_fail')); });
     console.info('[cap] saved', Math.round(performance.now() - T), width + 'x' + height);
   }
 

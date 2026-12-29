@@ -4,6 +4,8 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.ExifInterface;
 import android.graphics.Matrix;
 import android.hardware.camera2.CaptureRequest;
 import android.util.Range;
@@ -164,15 +166,19 @@ public class NativeCam {
             videoCapture = new VideoCapture.Builder<>(rec).setTargetRotation(rot).build();
             g.addUseCase(videoCapture);
         } else {
-            imageCapture = new ImageCapture.Builder()
+            ImageCapture.Builder ib = new ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY) // bấm là chụp như camera thường (chất lượng cao nhất mất ~3 s)
                     .setResolutionSelector(new ResolutionSelector.Builder()
                             .setAspectRatioStrategy(ars)
                             // ~12-13 MP như camera Samsung mặc định (A14: sau 4080×3060, trước 4128×3096); 50 MP chậm gấp 4
                             .setResolutionStrategy(new ResolutionStrategy(new Size(4160, 3120), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                             .build())
-                    .setTargetRotation(rot)
-                    .build();
+                    .setTargetRotation(rot);
+            // ảnh chụp: khử nhiễu + làm nét bản chất lượng cao (cam trước A14 hạt nhiều hơn camera Samsung)
+            new Camera2Interop.Extender<>(ib)
+                    .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                    .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
+            imageCapture = ib.build();
             g.addUseCase(imageCapture);
         }
         // không đặt ViewPort: ảnh/video giữ đủ khung cảm biến, trang tự cắt theo tỉ lệ đã chọn (như bản web)
@@ -260,7 +266,10 @@ public class NativeCam {
         });
     }
 
-    void capture(String id) {
+    void capture(String id) { capture(id, null); }
+
+    /** gallery ≠ null: chép ngay tệp JPEG vào Thư viện (Pictures/Khung Vang) ở luồng camera, khỏi vòng Java → JS → Java. */
+    void capture(String id, String gallery) {
         act.runOnUiThread(() -> {
             if (imageCapture == null) { JSONObject o = ev("photo"); put(o, "id", id); put(o, "ok", false); emit(o); return; }
             imageCapture.setTargetRotation(displayRotation());
@@ -268,15 +277,66 @@ public class NativeCam {
             ImageCapture.Metadata md = new ImageCapture.Metadata();
             md.setReversedHorizontal(front); // ảnh selfie giống khung ngắm (như camera thường)
             ImageCapture.OutputFileOptions opt = new ImageCapture.OutputFileOptions.Builder(f).setMetadata(md).build();
+            final long t0 = android.os.SystemClock.uptimeMillis();
             imageCapture.takePicture(opt, worker, new ImageCapture.OnImageSavedCallback() {
                 @Override public void onImageSaved(@NonNull ImageCapture.OutputFileResults r) {
-                    JSONObject o = ev("photo"); put(o, "id", id); put(o, "ok", true); emit(o);
+                    long t1 = android.os.SystemClock.uptimeMillis();
+                    JSONObject o = ev("photo"); put(o, "id", id); put(o, "ok", true);
+                    if (gallery != null && !gallery.isEmpty()) {
+                        // ảnh nhỏ cho ô ảnh góc dưới + kho trong app (giải mã thu nhỏ 1/8, trang khỏi giải mã 12 MP)
+                        // chạy song song với chép vào Thư viện
+                        final int[][] wh = new int[1][];
+                        Thread th = new Thread(() -> { try { wh[0] = thumb(f, new File(dir(), id + "_t.jpg")); } catch (Exception ignored) { } }, "kv-thumb");
+                        th.start();
+                        boolean saved = false;
+                        try { saved = act.saveToGallery(f, gallery, "image/jpeg") != null; } catch (Exception ignored) { }
+                        put(o, "gallery", saved);
+                        try { th.join(3000); } catch (InterruptedException ignored) { }
+                        if (wh[0] != null) { put(o, "w", wh[0][0]); put(o, "h", wh[0][1]); put(o, "thumb", true); }
+                    }
+                    android.util.Log.i("KVcap", "jpeg " + (t1 - t0) + " ms, gallery+thumb " + (android.os.SystemClock.uptimeMillis() - t1) + " ms");
+                    emit(o);
                 }
                 @Override public void onError(@NonNull ImageCaptureException e) {
                     JSONObject o = ev("photo"); put(o, "id", id); put(o, "ok", false); put(o, "error", String.valueOf(e.getMessage())); emit(o);
                 }
             });
         });
+    }
+
+    /** Ghi ảnh nhỏ (cạnh dài ≤ 360, đã xoay theo EXIF) ra out; trả kích thước ảnh gốc sau khi xoay. */
+    private static int[] thumb(File src, File out) throws Exception {
+        BitmapFactory.Options b = new BitmapFactory.Options();
+        b.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(src.getPath(), b);
+        int w = b.outWidth, h = b.outHeight;
+        if (w <= 0 || h <= 0) throw new Exception("bad jpeg");
+        int ss = 1;
+        while (Math.max(w, h) / (ss * 2) >= 360) ss *= 2;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inSampleSize = ss;
+        Bitmap bm = BitmapFactory.decodeFile(src.getPath(), o);
+        if (bm == null) throw new Exception("decode");
+        int ori = new ExifInterface(src.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        float k = 360f / Math.max(bm.getWidth(), bm.getHeight());
+        Matrix m = new Matrix();
+        m.postScale(k, k);
+        switch (ori) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: m.postScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_180: m.postRotate(180); break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL: m.postScale(1, -1); break;
+            case ExifInterface.ORIENTATION_TRANSPOSE: m.postRotate(90); m.postScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_90: m.postRotate(90); break;
+            case ExifInterface.ORIENTATION_TRANSVERSE: m.postRotate(270); m.postScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_270: m.postRotate(270); break;
+            default: break;
+        }
+        Bitmap t = Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+        if (t != bm) bm.recycle();
+        try (java.io.FileOutputStream os = new java.io.FileOutputStream(out)) { t.compress(Bitmap.CompressFormat.JPEG, 80, os); }
+        t.recycle();
+        boolean swap = ori >= ExifInterface.ORIENTATION_TRANSPOSE; // 5..8: xoay 90°/270°
+        return swap ? new int[] { h, w } : new int[] { w, h };
     }
 
     @SuppressLint("MissingPermission")

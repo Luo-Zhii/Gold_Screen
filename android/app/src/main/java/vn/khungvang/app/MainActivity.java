@@ -17,6 +17,7 @@ import android.os.Vibrator;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.util.Base64;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -383,6 +384,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         @JavascriptInterface public void camStop() { ncam.stop(); }
         @JavascriptInterface public void camLayout(float x, float y, float w, float h, float dpr) { ncam.layout(x, y, w, h, dpr); }
         @JavascriptInterface public void camCapture(String id) { ncam.capture(safeName(id)); }
+        @JavascriptInterface public void camCaptureTo(String id, String gallery) { ncam.capture(safeName(id), gallery == null || gallery.isEmpty() ? null : safeName(gallery)); }
         @JavascriptInterface public void camRecStart(String id, boolean audio) { ncam.recordStart(safeName(id), audio); }
         @JavascriptInterface public void camRecStop() { ncam.recordStop(); }
         @JavascriptInterface public void camFocus(float x, float y) { ncam.focus(x, y); }
@@ -422,12 +424,12 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
             try {
                 Pending p = new Pending();
                 p.name = safeName(name); p.mime = mime == null ? "application/octet-stream" : mime;
-                p.tmp = File.createTempFile("kv", ".part", getCacheDir());
+                p.tmp = File.createTempFile("kvpart", ".part", getCacheDir());
                 p.out = new FileOutputStream(p.tmp);
                 String id = String.valueOf(++fileSeq);
                 files.put(id, p);
                 return id;
-            } catch (IOException e) { return ""; }
+            } catch (Exception e) { Log.w("KV", "begin", e); return ""; }
         }
 
         @JavascriptInterface
@@ -470,7 +472,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         return n.replaceAll("[\\\\/:*?\"<>|]", "_");
     }
 
-    private Uri saveToGallery(File src, String name, String mime) throws IOException {
+    Uri saveToGallery(File src, String name, String mime) throws IOException {
         boolean video = mime.startsWith("video/");
         ContentResolver cr = getContentResolver();
         ContentValues v = new ContentValues();

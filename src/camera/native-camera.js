@@ -152,17 +152,30 @@ export class NativeCamera {
   async setAutoExposure() { return true; }
 
   /** Ảnh đủ độ phân giải từ cảm biến (JPEG, EXIF xoay chuẩn). */
-  async takePhoto() {
+  /**
+   * gallery: tên tệp ⇒ app Android tự lưu luôn vào Thư viện + làm ảnh nhỏ. Khi đó trả về ẢNH NHỎ (kvFast) ngay,
+   * tệp gốc tải ở nền qua kvFull (Promise<Blob>) — nút chụp mở lại không phải chờ kéo 3 MB qua WebView.
+   */
+  async takePhoto({ gallery = '' } = {}) {
     const id = 'p' + Date.now();
     const done = new Promise((res) => { waiters.set(id, res); setTimeout(() => { if (waiters.has(id)) { waiters.delete(id); res({ ok: false }); } }, 15000); });
-    N.camCapture(id);
+    if (gallery && N.camCaptureTo) N.camCaptureTo(id, gallery); else N.camCapture(id);
     const e = await done;
     if (!e.ok) return null;
-    try {
-      const r = await fetch(BASE + 'file/' + id + '.jpg', { cache: 'no-store' });
-      const b = await r.blob();
-      return new Blob([b], { type: 'image/jpeg' });
-    } finally { try { N.camRelease(id + '.jpg'); } catch (_) { /* */ } }
+    const file = BASE + 'file/' + id + '.jpg';
+    const full = () => fetch(file, { cache: 'no-store' }).then((r) => r.blob()).then((b) => new Blob([b], { type: 'image/jpeg' }))
+      .finally(() => { try { N.camRelease(id + '.jpg'); } catch (_) { /* */ } });
+    if (e.gallery && e.thumb) {
+      let th = null;
+      try {
+        const rt = await fetch(BASE + 'file/' + id + '_t.jpg', { cache: 'no-store' });
+        if (rt.ok) th = new Blob([await rt.blob()], { type: 'image/jpeg' });
+      } catch (_) { /* */ } finally { try { N.camRelease(id + '_t.jpg'); } catch (_) { /* */ } }
+      if (th) { th.kvFast = true; th.kvW = e.w; th.kvH = e.h; th.kvFull = full(); return th; }
+    }
+    const b = await full();
+    if (e.gallery) b.kvGallery = true;
+    return b;
   }
 
   /** Không có luồng video trong trang: chụp 1 ảnh thật thay cho chụp chùm khung video. */
