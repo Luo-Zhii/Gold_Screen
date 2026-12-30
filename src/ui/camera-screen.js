@@ -14,6 +14,7 @@ import { mapFacesToFull } from '../analysis/vision.js';
 import { classify, SceneTracker, ASPECT_FOR, ASPECT_VAL } from '../analysis/scene.js';
 import { features, evaluate, GuideKeeper } from '../analysis/composition.js';
 import { matchPose, templatePerson, personSex } from '../pose/match.js';
+import { SubjectLock } from '../analysis/subject.js';
 import { liveSupported, liveSupportsLook, createLiveRenderer, PORTRAIT_PRESETS } from '../edit/index.js';
 import { posesFor } from '../data/poses.js';
 import { openPoseSheet } from './pickers.js';
@@ -46,6 +47,7 @@ export class CameraScreen {
     this.aspect = settings.aspect || 'full';
     this.crop = { x: 0, y: 0, w: 1, h: 1 };
     this.sceneT = new SceneTracker();
+    this.subj = new SubjectLock(); // chủ thể để tự chụp (người to/gần giữa hoặc người được chạm)
     this.keeper = new GuideKeeper();
     this.A = {};            // phân tích gần nhất
     this.res = null;        // kết quả chấm điểm
@@ -115,6 +117,7 @@ export class CameraScreen {
     $('#btn-shutter').addEventListener('click', () => this._shutter());
     $('#btn-flip').addEventListener('click', async () => {
       settings.facing = this.cam.facing === 'user' ? 'environment' : 'user';
+      this.subj.reset();
       this.cam.stop();
       await this.start();
       this.live && this.live.reset && this.live.reset();
@@ -135,6 +138,8 @@ export class CameraScreen {
       const r = this.stage.getBoundingClientRect();
       if (settings.oneHand && e.clientY > r.top + r.height * 0.6) { this._shutter(); return; } // một tay: chạm nửa dưới = chụp
       const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+      // chạm vào người ⇒ khoá người đó làm chủ thể (toạ độ phân tích chưa lật gương)
+      if (settings.autoShot && this.mode !== 'video' && this.subj.pick(this.A, this.cam.mirror ? 1 - nx : nx, ny)) this._autoArmed = true;
       this.overlay.tapFocus(e.clientX - r.left, e.clientY - r.top);
       const vx = this.crop.x + (this.cam.mirror ? 1 - nx : nx) * this.crop.w, vy = this.crop.y + ny * this.crop.h;
       this.cam.focusAt(vx, vy);
@@ -362,6 +367,7 @@ export class CameraScreen {
   async setMode(m) {
     if (m === this.mode || this.recording) return;
     this.mode = m;
+    this.subj.reset();
     if (m === 'video' && this.aspect === 'full') this.aspect = '9:16';
     else if (m !== 'video' && this.aspect === '9:16' && (settings.aspect || 'full') !== '9:16' && !this.extra) this.aspect = settings.aspect || 'full';
     this._syncButtons();
@@ -658,6 +664,9 @@ export class CameraScreen {
       this._ui(res, null, !!(this.helper.m && this.helper.m.aligned));
       return;
     }
+    // chủ thể: đúng người, đứng yên, máy yên
+    const sj = this.subj.update(A, now, { shake, needFace: !this.pose, scene: F.subject, sceneKind: this.scene, front: this.cam.facing === 'user' });
+    this.subjRes = sj;
     // sẵn sàng?
     const thr = this.scene === 'landscape' || this.scene === 'other' ? 72 : 76;
     const blocking = tip && (tip.prio >= 40 || ['g.shake', 'g.eyes', 'g.cut_head', 'g.pan_slow'].includes(tip.key));
@@ -675,7 +684,7 @@ export class CameraScreen {
     this._ui(res, tip, ready);
     // tự chụp
     if (this.mode !== 'video' && settings.autoShot && ready && this._autoArmed !== false && !this.busy && !this.countdown && this.extra !== 'helper' &&
-        now - this.readySince > 700 && now - this.lastShot > 6000 && now - this.startedAt > 1800 && (this.pose || this.scene !== 'other')) {
+        now - this.readySince > 700 && now - this.lastShot > 6000 && now - this.startedAt > 1800 && sj.ok) {
       this._autoArmed = false;
       this._shutter(true).then(() => toast(t('ui.auto_done')));
     }
@@ -687,8 +696,10 @@ export class CameraScreen {
     }
     // giơ tay để hẹn giờ (cổ tay cao hơn đầu ~0.8 s)
     if (settings.autoShot && !this.pose && this.mode !== 'video' && !this.busy && !this.countdown && A.poses && A.poses.length) { // đang theo dáng mẫu (có dáng giơ tay) thì không hẹn giờ
-      const up = A.poses.some((p) => (p[15].v > 0.6 && p[15].y < p[0].y - 0.05) || (p[16].v > 0.6 && p[16].y < p[0].y - 0.05));
-      if (up) { if (!this.handUpSince) this.handUpSince = now; else if (now - this.handUpSince > 800 && now - this.lastShot > 4000) { this.handUpSince = 0; this._timerShot(3); } }
+      // chỉ chủ thể giơ tay mới tính (người đi ngang giơ tay không kích hẹn giờ), máy phải đang yên
+      const p = sj.subject && sj.subject.pose;
+      const up = !!p && sj.why !== 'phone' && ((p[15].v > 0.6 && p[15].y < p[0].y - 0.08) || (p[16].v > 0.6 && p[16].y < p[0].y - 0.08));
+      if (up) { if (!this.handUpSince) this.handUpSince = now; else if (now - this.handUpSince > 1000 && now - this.lastShot > 4000) { this.handUpSince = 0; this._timerShot(3); } }
       else this.handUpSince = 0;
     }
   }
@@ -697,7 +708,7 @@ export class CameraScreen {
     const tipEl = $('#tip');
     let text = '';
     if (this.countdown || this.extra === 'helper') text = '';
-    else if (ready) text = this.pose ? t('p.match') : t('g.great');
+    else if (ready) text = this.pose ? t('p.match') : settings.autoShot && this.subjRes && this.subjRes.why === 'smile' ? t('c.smile') : t('g.great');
     else if (tip) text = t(tip.key, tip.vars);
     tipEl.hidden = !text;
     tipEl.textContent = text;
@@ -726,6 +737,12 @@ export class CameraScreen {
       levelOn: sensors.available && Math.abs(sensors.pitch) < 60 && !this.countdown,
       progress: this.progress != null ? this.progress : null, progressText: this.progressText,
     };
+    const sj = this.subjRes;
+    if (sj && sj.subject && settings.autoShot && this.mode !== 'video' && !this.countdown && this.extra !== 'helper') {
+      const k = sj.subject.kind;
+      // vùng nổi bật / cả khung nhảy theo từng khung ⇒ không vẽ khung (chỉ người, đồ vật, điểm được chạm)
+      if (sj.subject.box && (k === 'person' || k === 'point' || sj.subject.src === 'object')) s.subject = { box: sj.subject.box, ok: sj.ok && !!this.ready, still: sj.still, manual: this.subj.manual };
+    }
     if (this.pose) {
       const flip = this.poseRes ? this.poseRes.flip : false;
       // mẫu vẽ trong hệ hiển thị (đã là hệ ảnh cuối); overlay sẽ lật gương lần nữa nếu mirror → bù trước

@@ -12,6 +12,32 @@ export class Overlay {
     this.focus = null;
   }
 
+  /** Khung góc quanh chủ thể: trắng = đã nhận, vàng + vạch đầy dần = đang đứng yên, xanh = đủ để tự chụp. */
+  _subject(sub, X, Y, lw) {
+    const g = this.g, b = sub.box;
+    const pad = 0.15;
+    const x0 = Math.min(X(b.x - b.w * pad), X(b.x + b.w * (1 + pad))), x1 = Math.max(X(b.x - b.w * pad), X(b.x + b.w * (1 + pad)));
+    const y0 = Y(b.y - b.h * pad), y1 = Y(b.y + b.h * (1 + pad));
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 8 || h < 8) return;
+    const k = Math.min(w, h) * 0.22;
+    const col = sub.ok ? '#78ffaa' : sub.still > 0.05 ? '#ffd666' : 'rgba(255,255,255,0.9)';
+    g.save();
+    g.strokeStyle = col; g.lineWidth = lw * (sub.manual ? 3 : 2.2); g.lineCap = 'round';
+    g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 4;
+    g.beginPath();
+    g.moveTo(x0, y0 + k); g.lineTo(x0, y0); g.lineTo(x0 + k, y0);
+    g.moveTo(x1 - k, y0); g.lineTo(x1, y0); g.lineTo(x1, y0 + k);
+    g.moveTo(x1, y1 - k); g.lineTo(x1, y1); g.lineTo(x1 - k, y1);
+    g.moveTo(x0 + k, y1); g.lineTo(x0, y1); g.lineTo(x0, y1 - k);
+    g.stroke();
+    if (!sub.ok && sub.still > 0.05) { // vạch đứng yên đầy dần dưới khung
+      g.lineWidth = lw * 3;
+      g.beginPath(); g.moveTo(x0 + k, y1); g.lineTo(x0 + k + (w - 2 * k) * sub.still, y1); g.stroke();
+    }
+    g.restore();
+  }
+
   resize() {
     const r = this.c.getBoundingClientRect();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -36,6 +62,8 @@ export class Overlay {
       const col = s.ghost.ok ? 'rgb(110,255,170)' : 'rgb(255,255,255)';
       s.ghost.people.forEach((m, i) => drawSilhouette(g, m, (x, y) => [X(x), Y(y)], { color: col, alpha: s.ghost.ok ? 0.45 : 0.32, sex: (s.ghost.sex && s.ghost.sex[i]) || 'n', outline: 'rgba(0,0,0,0.5)' }));
     }
+
+    if (s.subject && s.subject.box) this._subject(s.subject, X, Y, lw);
 
     if (s.showGuide && s.guide) {
       g.save();
